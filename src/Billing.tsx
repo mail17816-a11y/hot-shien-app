@@ -183,6 +183,7 @@ export default function Billing({
   onCustomer,
   busy,
   onAction,
+  onExport,
 }: {
   users: Profile[];
   properties: Property[];
@@ -198,6 +199,7 @@ export default function Billing({
   onCustomer: (id: string) => void;
   busy: boolean;
   onAction: BillingAction;
+  onExport?: (invoice: Invoice) => Promise<void>;
 }) {
   const [editing, setEditing] = useState<Contract | null>(null);
   const [version, setVersion] = useState(0);
@@ -214,6 +216,8 @@ export default function Billing({
   const [excluded, setExcluded] = useState<string[]>([]);
   const [confirmPublish, setConfirmPublish] = useState("");
   const [confirmCancel, setConfirmCancel] = useState("");
+  const [exportingId, setExportingId] = useState("");
+  const [exportError, setExportError] = useState({ id: "", message: "" });
   const ownProperties = properties.filter(
     (property) => property.customer_id === customerId,
   );
@@ -641,6 +645,39 @@ export default function Billing({
                   lines={lines}
                   corrections={invoiceCorrections}
                 />
+                {onExport && invoice.status !== "cancelled" && (
+                  <div>
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={busy || Boolean(exportingId)}
+                      onClick={async () => {
+                        setExportingId(invoice.id);
+                        setExportError({ id: "", message: "" });
+                        try {
+                          await onExport(invoice);
+                        } catch (error) {
+                          setExportError({
+                            id: invoice.id,
+                            message:
+                              error instanceof Error
+                                ? error.message
+                                : "CSVを出力できませんでした。",
+                          });
+                        } finally {
+                          setExportingId("");
+                        }
+                      }}
+                    >
+                      {exportingId === invoice.id
+                        ? "CSV出力中…"
+                        : "請求CSVを出力"}
+                    </button>
+                    {exportError.id === invoice.id && (
+                      <p role="alert">{exportError.message}</p>
+                    )}
+                  </div>
+                )}
                 {invoice.status === "cancelled" && invoice.cancelled_at && (
                   <small>
                     撤回日時：
