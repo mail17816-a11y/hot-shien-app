@@ -33,6 +33,7 @@ import Billing, {
   type ServiceRate,
   type ServiceScheduleMonth,
 } from "./Billing";
+import { buildBillingCsv } from "./billingCsv";
 import Timeline, {
   type Profile,
   type Property,
@@ -407,6 +408,49 @@ export default function App() {
     } finally {
       if (operationGeneration === generation.current) setBusy(false);
     }
+  }
+  async function exportBillingCsv(invoice: Invoice) {
+    const operationGeneration = generation.current;
+    if (
+      !db ||
+      profile?.role !== "admin" ||
+      renderGeneration !== operationGeneration
+    )
+      return;
+    const result = await db
+      .from("billing_lines")
+      .select(
+        "id,invoice_id,property_number,category,item,amount_yen,expense_id,billing_invoices!inner(period,status,customer:profiles!billing_invoices_customer_id_fkey!inner(customer_number))",
+        { count: "exact" },
+      )
+      .eq("invoice_id", invoice.id)
+      .eq("billing_invoices.customer_id", invoice.customer_id)
+      .in("billing_invoices.status", ["draft", "published"])
+      .is("released_at", null)
+      .order("category", { ascending: false })
+      .order("property_number")
+      .order("id")
+      .range(0, 999)
+      .overrideTypes<Parameters<typeof buildBillingCsv>[0], { merge: false }>();
+    if (operationGeneration !== generation.current) return;
+    if (result.error)
+      throw new Error("請求明細を取得できませんでした。再度お試しください。");
+
+    const { filename, content } = buildBillingCsv(
+      result.data,
+      result.count,
+      new Date().toISOString(),
+    );
+    const url = URL.createObjectURL(
+      new Blob([content], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
   async function invokeAdminUsers(
     operation:
@@ -1283,6 +1327,7 @@ export default function App() {
                 customerId={billingCustomer}
                 onCustomer={setBillingCustomer}
                 busy={busy}
+                onExport={exportBillingCsv}
                 onAction={(kind, data) =>
                   action(async () => {
                     const result = await db!.rpc("billing_action", {

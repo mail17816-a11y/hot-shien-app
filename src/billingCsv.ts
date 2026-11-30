@@ -1,0 +1,81 @@
+type BillingCsvLine = {
+  id: string;
+  invoice_id: string;
+  property_number: string;
+  category: "subscription" | "expense";
+  item: string;
+  amount_yen: number;
+  expense_id: string | null;
+  billing_invoices: {
+    period: string;
+    status: "draft" | "published";
+    customer: { customer_number: string | null };
+  };
+};
+
+const columns = [
+  "schema_version",
+  "exported_at",
+  "customer_number",
+  "billing_month",
+  "web_invoice_id",
+  "web_invoice_status",
+  "web_line_id",
+  "property_number",
+  "category",
+  "item",
+  "amount_yen",
+  "web_expense_id",
+];
+
+function csvCell(value: string | number) {
+  const cell = String(value);
+  return /[",\r\n]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
+}
+
+export function buildBillingCsv(
+  lines: BillingCsvLine[],
+  total: number | null,
+  exportedAt: string,
+) {
+  if (!lines.length)
+    throw new Error(
+      "出力できる請求明細がありません。画面を更新して確認してください。",
+    );
+  if (lines.length !== total)
+    throw new Error(
+      "請求明細を全件取得できなかったため、CSVを出力できませんでした。",
+    );
+
+  const invoice = lines[0].billing_invoices;
+  const customerNumber = invoice.customer.customer_number;
+  if (!customerNumber)
+    throw new Error("顧客番号が未登録のため、CSVを出力できません。");
+  const month = invoice.period.slice(0, 7);
+  const rows = lines.map((line) => {
+    // The importer removes one leading apostrophe from item in format version 1.
+    const item = /^'|^[\t\r\n]|^\s*[=+\-@＝＋－＠]/u.test(line.item)
+      ? `'${line.item}`
+      : line.item;
+    return [
+      1,
+      exportedAt,
+      customerNumber,
+      month,
+      line.invoice_id,
+      invoice.status,
+      line.id,
+      line.property_number,
+      line.category,
+      item,
+      line.amount_yen,
+      line.expense_id ?? "",
+    ]
+      .map(csvCell)
+      .join(",");
+  });
+  return {
+    filename: `patch-work-billing-${customerNumber}-${month}.csv`,
+    content: `\uFEFF${[columns.join(","), ...rows].join("\r\n")}\r\n`,
+  };
+}
