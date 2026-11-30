@@ -169,6 +169,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (!user) return send(401, { message: "fixture login required" });
     await transaction(user, async () => {
+      if (url.pathname === "/rest/v1/rpc/import_property_csv") {
+        const { p_rows } = JSON.parse(body);
+        const result = await db.query(
+          "select * from public.import_property_csv($1::jsonb)",
+          [JSON.stringify(p_rows)],
+        );
+        return send(200, result.rows);
+      }
       if (url.pathname.startsWith("/rest/v1/rpc/")) {
         const name = url.pathname.split("/").pop();
         if (!rpc[name]) throw new Error("unknown RPC");
@@ -222,6 +230,17 @@ const server = http.createServer(async (req, res) => {
         );
       }
       const prefix = "/storage/v1/object/";
+      if (url.pathname.startsWith(prefix + "report-photos/") && req.method === "GET") {
+        const path = decodeURIComponent(url.pathname.slice((prefix + "report-photos/").length));
+        const visible = await db.query(
+          "select id from storage.objects where bucket_id='report-photos' and name=$1",
+          [path],
+        );
+        const photo = bytes.get(path);
+        if (!visible.rows.length || !photo) return send(404, { message: "not found" });
+        res.writeHead(200, { "Content-Type": photo.type });
+        return res.end(photo.body);
+      }
       if (url.pathname === prefix + "sign/report-photos") {
         const data = JSON.parse(body),
           result = [];

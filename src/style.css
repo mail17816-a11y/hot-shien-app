@@ -1014,3 +1014,8 @@ fieldset {
   padding: 0;
   accent-color: #275d50;
 }
+
+.customer-report-photo {
+  display: inline-block;
+  min-height: 3rem;
+}
