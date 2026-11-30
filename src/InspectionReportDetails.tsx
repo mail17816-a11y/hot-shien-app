@@ -1,3 +1,4 @@
+import CustomerReportPhoto from "./CustomerReportPhoto";
 import type { Report } from "./Timeline";
 import { correctionDate } from "./ExpenseCorrectionHistory";
 import {
@@ -99,17 +100,25 @@ function RevisionValue({
   field,
   value,
   urls,
+  authenticatedPhotos,
 }: {
   field: string;
   value: unknown;
   urls?: Record<string, string>;
+  authenticatedPhotos: boolean;
 }) {
   if (field === "photo_paths")
     return (
       <div className="photos">
         {Array.isArray(value) && value.length
           ? value.map((path, index) =>
-              urls?.[String(path)] ? (
+              authenticatedPhotos ? (
+                <CustomerReportPhoto
+                  key={String(path)}
+                  path={String(path)}
+                  alt={`履歴の写真 ${index + 1}`}
+                />
+              ) : urls?.[String(path)] ? (
                 <a
                   key={String(path)}
                   href={urls[String(path)]}
@@ -150,10 +159,12 @@ function RevisionValue({
 }
 export function ReportRevisionHistory({
   revisions,
+  authenticatedPhotos = false,
   subjects,
   items,
 }: {
   revisions: ReportRevision[];
+  authenticatedPhotos?: boolean;
   subjects: InspectionSubject[];
   items: InspectionItem[];
 }) {
@@ -188,12 +199,14 @@ export function ReportRevisionHistory({
                     field={field}
                     value={row.before_values[field]}
                     urls={row.photo_urls}
+                    authenticatedPhotos={authenticatedPhotos}
                   />
                   <strong>変更後</strong>
                   <RevisionValue
                     field={field}
                     value={row.after_values[field]}
                     urls={row.photo_urls}
+                    authenticatedPhotos={authenticatedPhotos}
                   />
                 </details>
               );

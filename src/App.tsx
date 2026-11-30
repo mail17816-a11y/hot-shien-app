@@ -5,6 +5,8 @@ import { loginEmail, normalizePropertyNumber, jwtIssuedAt } from "./login";
 import ScreenNavigation from "./ScreenNavigation";
 import ReportEditor from "./ReportEditor";
 import PropertyRegistration from "./PropertyRegistration";
+import PropertyCsvImport from "./PropertyCsvImport";
+import type { PropertyCsvResult, PropertyCsvRow } from "./propertyCsv";
 import type { RegistrationResult } from "./IdentifierField";
 import PropertyInspectionSettings from "./PropertyInspectionSettings";
 import type {
@@ -24,6 +26,7 @@ import UserManagement, { type UserOperation } from "./UserManagement";
 import RequestInbox from "./RequestInbox";
 import ExpenseManagement, { type Expense } from "./Expenses";
 import Billing, {
+  InvoiceDetails,
   type Contract,
   type Invoice,
   type InvoiceLine,
@@ -229,8 +232,8 @@ export default function App() {
         "このアカウントは停止されています。管理者にお問い合わせください。",
       );
     setProfile(p.data);
-    const [a, reportRows, c, m] = await Promise.all([
-      db.from("properties").select("*").order("property_number"),
+    const [propertyData, reportRows, c, m] = await Promise.all([
+      allRows<Property>("properties", "property_number"),
       allRows<Report>("reports", "created_at", false),
       db
         .from("work_requests")
@@ -242,9 +245,8 @@ export default function App() {
         .order("created_at", { ascending: true }),
     ]);
     if (version !== generation.current) return;
-    if (a.error) throw a.error;
     if (c.error) throw c.error;
-    setProperties(a.data);
+    setProperties(propertyData);
     setRequests(c.data);
     if (m.error) {
       setMessages([]);
@@ -256,7 +258,8 @@ export default function App() {
     }
     const hydrated = await Promise.all(
       reportRows.map(async (r: Report) => {
-        if (!r.photo_paths.length) return { ...r, urls: [] };
+        if (p.data.role === "customer" || !r.photo_paths.length)
+          return { ...r, urls: [] };
         const result = await db!.storage
           .from("report-photos")
           .createSignedUrls(r.photo_paths, 3600);
@@ -350,7 +353,11 @@ export default function App() {
       ),
     ];
     const historicalUrls: Record<string, string> = {};
-    for (let offset = 0; offset < historicalPaths.length; offset += 100) {
+    for (
+      let offset = 0;
+      p.data.role !== "customer" && offset < historicalPaths.length;
+      offset += 100
+    ) {
       const signed = await db.storage
         .from("report-photos")
         .createSignedUrls(historicalPaths.slice(offset, offset + 100), 3600);
@@ -447,6 +454,24 @@ export default function App() {
       throw new Error("番号を提案できませんでした。再度お試しください。");
     return identifier;
   }
+  async function importPropertyCsv(rows: PropertyCsvRow[]) {
+    const operationGeneration = generation.current;
+    let imported: PropertyCsvResult[] | null = null;
+    await action(async () => {
+      const result = await db!.rpc("import_property_csv", { p_rows: rows });
+      if (result.error) {
+        if (result.error.code === "PGRST202") {
+          throw new Error(
+            "物件CSVの取り込みに必要なDB更新が適用されていません。",
+          );
+        }
+        throw result.error;
+      }
+      imported = result.data as PropertyCsvResult[];
+    });
+    return operationGeneration === generation.current ? imported : null;
+  }
+
   async function saveProperty(
     customerId: string,
     number: string,
@@ -665,6 +690,20 @@ export default function App() {
       if (result.error) throw result.error;
     });
   }
+  const customerPropertyIds = new Set(
+    properties.map((property) => property.id),
+  );
+  const invoicesInTimeline = new Set(
+    invoiceLines
+      .filter((line) => customerPropertyIds.has(line.property_id))
+      .map((line) => line.invoice_id),
+  );
+  const customerInvoiceHistory = invoices.filter(
+    (invoice) =>
+      invoice.customer_id === profile?.id &&
+      invoice.status === "published" &&
+      !invoicesInTimeline.has(invoice.id),
+  );
   const propertyRows = properties
     .map((property) => ({
       property,
@@ -898,6 +937,21 @@ export default function App() {
                 </select>
               </label>
             )}
+            {tab === "timeline" &&
+              profile.role === "customer" &&
+              customerInvoiceHistory.length > 0 && (
+                <details className="panel">
+                  <summary>過去の物件の料金案内</summary>
+                  {customerInvoiceHistory.map((invoice) => (
+                    <InvoiceDetails
+                      key={invoice.id}
+                      invoice={invoice}
+                      lines={invoiceLines}
+                      corrections={invoiceCorrections}
+                    />
+                  ))}
+                </details>
+              )}
             {tab === "timeline" && !selected && (
               <div className="empty">
                 物件を選択すると、報告・ご依頼・メッセージが表示されます。
@@ -920,6 +974,7 @@ export default function App() {
                 inspectionResults={inspectionResults}
                 reportRevisions={reportRevisions}
                 expenses={expenses}
+                authenticatedPhotos={profile.role === "customer"}
                 properties={properties}
                 selected={selected}
                 profile={profile}
@@ -1096,6 +1151,7 @@ export default function App() {
                   onSuggest={() => suggestIdentifier("property")}
                   onSave={saveProperty}
                 />
+                <PropertyCsvImport busy={busy} onImport={importPropertyCsv} />
                 <label>
                   物件を検索
                   <input

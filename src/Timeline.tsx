@@ -1,3 +1,4 @@
+import CustomerReportPhoto from "./CustomerReportPhoto";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buildTimeline } from "./feed";
 import {
@@ -102,6 +103,7 @@ export default function Timeline({
   expenses = [],
   expenseCorrections = [],
   invoiceCorrections = [],
+  authenticatedPhotos = false,
   focusedReportId = "",
   onOpenReport,
   onEditReport,
@@ -125,6 +127,7 @@ export default function Timeline({
   expenses?: Expense[];
   expenseCorrections?: ExpenseCorrection[];
   invoiceCorrections?: InvoiceLineCorrection[];
+  authenticatedPhotos?: boolean;
   focusedReportId?: string;
   onOpenReport?: (id: string) => void;
   onEditReport?: (report: Report) => void;
@@ -453,27 +456,42 @@ export default function Timeline({
                     <BillingNotice />
                   </section>
                 )}
-                {entry.type === "report" && !!entry.data.urls?.length && (
-                  <div className="photos">
-                    {entry.data.urls.map(
-                      (url, index) =>
-                        url && (
-                          <a
-                            href={url}
-                            target="_blank"
-                            rel="noreferrer"
-                            key={url}
-                          >
-                            <img
-                              src={url}
-                              alt={`${r.kind}の報告写真 ${index + 1}`}
-                              loading="lazy"
-                            />
-                          </a>
-                        ),
-                    )}
-                  </div>
-                )}
+                {entry.type === "report" &&
+                  authenticatedPhotos &&
+                  entry.data.photo_paths.length > 0 && (
+                    <div className="photos">
+                      {entry.data.photo_paths.map((path, index) => (
+                        <CustomerReportPhoto
+                          key={path}
+                          path={path}
+                          alt={`${r.kind}の報告写真 ${index + 1}`}
+                        />
+                      ))}
+                    </div>
+                  )}
+                {entry.type === "report" &&
+                  !authenticatedPhotos &&
+                  !!entry.data.urls?.length && (
+                    <div className="photos">
+                      {entry.data.urls.map(
+                        (url, index) =>
+                          url && (
+                            <a
+                              href={url}
+                              target="_blank"
+                              rel="noreferrer"
+                              key={url}
+                            >
+                              <img
+                                src={url}
+                                alt={`${r.kind}の報告写真 ${index + 1}`}
+                                loading="lazy"
+                              />
+                            </a>
+                          ),
+                      )}
+                    </div>
+                  )}
                 {entry.type === "report" && (
                   <>
                     <small>
@@ -484,6 +502,7 @@ export default function Timeline({
                       )}
                     </small>
                     <ReportRevisionHistory
+                      authenticatedPhotos={authenticatedPhotos}
                       revisions={reportRevisions.filter(
                         (row) => row.report_id === r.id,
                       )}
