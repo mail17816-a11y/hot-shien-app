@@ -153,7 +153,10 @@ export default function ReportEditor({
                 disabled={Boolean(report)}
                 onChange={(e) => setKind(e.target.value)}
               >
-                {["定期巡回", "除草・清掃", "郵便物対応"].map((k) => (
+                {(report
+                  ? [report.kind]
+                  : ["定期巡回", "除草・清掃等", "郵便物写真報告", "郵便物転送"]
+                ).map((k) => (
                   <option key={k}>{k}</option>
                 ))}
               </select>
