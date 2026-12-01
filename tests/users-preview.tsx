@@ -94,6 +94,7 @@ function Preview() {
         currentUserId="admin"
         busy={false}
         onSave={save}
+        onContracts={() => setMessage("契約・請求を開きました。")}
         onSuggest={async () => {
           for (let index = 0; index < 1000; index++) {
             const candidate = `UKMX${String(index).padStart(3, "0")}`;

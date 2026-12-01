@@ -1345,6 +1345,7 @@ export default function App() {
                   users={people}
                   currentUserId={profile.id}
                   busy={busy}
+                  saveError={error}
                   onSave={saveUser}
                   onSuggest={() => suggestIdentifier("user")}
                   onContracts={(id) => {
