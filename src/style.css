@@ -706,8 +706,36 @@ fieldset {
   width: auto;
   margin: 0;
 }
-.user-management .inbox-table td:nth-child(5) {
-  min-width: 260px;
+.inbox-table.user-table {
+  min-width: 0;
+}
+.user-table td:not(:last-child) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.user-table td:last-child {
+  width: 1%;
+  min-width: 0;
+}
+.user-row-actions {
+  flex-wrap: nowrap;
+}
+.password-dialog {
+  box-sizing: border-box;
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  border: 1px solid #dfe7de;
+  border-radius: 16px;
+  background: white;
+  color: inherit;
+}
+.password-dialog::backdrop {
+  background: rgb(24 38 31 / 45%);
+}
+.password-dialog h3 {
+  margin-top: 0;
+  overflow-wrap: anywhere;
 }
 .user-management input[type="password"] {
   max-width: 420px;

@@ -1,4 +1,10 @@
-import { useState, type FormEvent } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import IdentifierField, {
   useIdentifierSuggestion,
   type RegistrationResult,
@@ -24,6 +30,7 @@ export default function UserManagement({
   users,
   currentUserId,
   busy,
+  saveError,
   onSave,
   onSuggest,
   onContracts,
@@ -31,15 +38,25 @@ export default function UserManagement({
   users: Profile[];
   currentUserId: string;
   busy: boolean;
+  saveError?: string;
   onSave: (operation: UserOperation) => Promise<RegistrationResult>;
   onSuggest: () => Promise<string>;
   onContracts?: (id: string) => void;
 }) {
   const loginId = useIdentifierSuggestion(onSuggest);
   const [selected, setSelected] = useState<Profile | null>(null),
-    [mode, setMode] = useState<"edit" | "password" | "delete">("edit"),
+    [mode, setMode] = useState<"edit" | "delete">("edit"),
     [showDeleted, setShowDeleted] = useState(true),
     [search, setSearch] = useState("");
+  const [passwordUser, setPasswordUser] = useState<Profile | null>(null);
+  const [passwordFailed, setPasswordFailed] = useState(false);
+  const passwordDialog = useRef<HTMLDialogElement>(null);
+  const passwordTitle = useId();
+  useLayoutEffect(() => {
+    const dialog = passwordDialog.current;
+    if (passwordUser && !dialog?.open) dialog?.showModal();
+    if (!passwordUser && dialog?.open) dialog.close();
+  }, [passwordUser]);
   const visibleUsers = users.filter(
     (user) =>
       (showDeleted || !user.deleted_at) &&
@@ -81,12 +98,6 @@ export default function UserManagement({
         role: String(data.get("role")) as Profile["role"],
         active: data.get("active") === "true",
       };
-    else if (mode === "password")
-      operation = {
-        action: "password",
-        user_id: selected.id,
-        password: String(data.get("password")),
-      };
     else
       operation = {
         action: "delete",
@@ -94,6 +105,19 @@ export default function UserManagement({
         confirmation: String(data.get("confirmation")),
       };
     if ((await onSave(operation)) === true) setSelected(null);
+  }
+  async function resetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!passwordUser || busy) return;
+    const data = new FormData(event.currentTarget);
+    setPasswordFailed(false);
+    const result = await onSave({
+      action: "password",
+      user_id: passwordUser.id,
+      password: String(data.get("password")),
+    });
+    if (result === true) setPasswordUser(null);
+    else setPasswordFailed(true);
   }
   return (
     <section className="user-management">
@@ -157,7 +181,7 @@ export default function UserManagement({
         削除済みも表示する
       </label>
       <div className="inbox-scroll">
-        <table className="inbox-table">
+        <table className="inbox-table user-table">
           <caption className="sr-only">ユーザー一覧</caption>
           <thead>
             <tr>
@@ -185,7 +209,7 @@ export default function UserManagement({
                       : "停止中"}
                 </td>
                 <td>
-                  <div className="user-actions">
+                  <div className="user-actions user-row-actions">
                     {user.role === "customer" &&
                       user.active &&
                       !user.deleted_at &&
@@ -204,14 +228,23 @@ export default function UserManagement({
                         type="button"
                         className="quiet"
                         key={action}
+                        aria-haspopup={
+                          action === "password" ? "dialog" : undefined
+                        }
                         disabled={
                           busy ||
                           user.id === currentUserId ||
                           Boolean(user.deleted_at)
                         }
                         onClick={() => {
-                          setSelected(user);
-                          setMode(action);
+                          if (action === "password") {
+                            setSelected(null);
+                            setPasswordFailed(false);
+                            setPasswordUser(user);
+                          } else {
+                            setSelected(user);
+                            setMode(action);
+                          }
                         }}
                       >
                         {action === "edit"
@@ -239,15 +272,11 @@ export default function UserManagement({
         <section
           className="panel user-editor"
           key={`${selected.id}:${mode}`}
-          aria-label={`${selected.login_id}の${mode === "edit" ? "編集" : mode === "password" ? "パスワード再設定" : "削除確認"}`}
+          aria-label={`${selected.login_id}の${mode === "edit" ? "編集" : "削除確認"}`}
         >
           <h3>
             {selected.login_id}：
-            {mode === "edit"
-              ? "ユーザー情報の編集"
-              : mode === "password"
-                ? "パスワード再設定"
-                : "ユーザー削除"}
+            {mode === "edit" ? "ユーザー情報の編集" : "ユーザー削除"}
           </h3>
           <form onSubmit={edit}>
             <fieldset disabled={busy}>
@@ -277,23 +306,6 @@ export default function UserManagement({
                     契約物件が紐付いた顧客は、役割を変更できません。
                   </small>
                 </>
-              ) : mode === "password" ? (
-                <>
-                  <p>
-                    電話・書面での本人確認後に設定してください。以前のログイン状態は無効になります。
-                  </p>
-                  <label>
-                    新しいパスワード
-                    <input
-                      name="password"
-                      type="password"
-                      minLength={12}
-                      maxLength={128}
-                      autoComplete="new-password"
-                      required
-                    />
-                  </label>
-                </>
               ) : (
                 <>
                   <p>
@@ -307,11 +319,7 @@ export default function UserManagement({
               )}
               <div className="user-actions">
                 <button>
-                  {mode === "delete"
-                    ? "削除してログインを停止"
-                    : mode === "password"
-                      ? "パスワードを再設定"
-                      : "変更を保存"}
+                  {mode === "delete" ? "削除してログインを停止" : "変更を保存"}
                 </button>
                 <button
                   type="button"
@@ -325,6 +333,55 @@ export default function UserManagement({
           </form>
         </section>
       )}
+      <dialog
+        ref={passwordDialog}
+        className="password-dialog"
+        aria-labelledby={passwordTitle}
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!busy) setPasswordUser(null);
+        }}
+      >
+        {passwordUser && (
+          <form onSubmit={resetPassword}>
+            <h3 id={passwordTitle}>
+              {passwordUser.login_id} のパスワード再設定
+            </h3>
+            <p>
+              電話・書面での本人確認後に設定してください。以前のログイン状態は無効になります。
+            </p>
+            {passwordFailed && (
+              <p className="error" role="alert">
+                {saveError ||
+                  "パスワードを再設定できませんでした。再度お試しください。"}
+              </p>
+            )}
+            <fieldset disabled={busy}>
+              <label>
+                新しいパスワード
+                <input
+                  name="password"
+                  type="password"
+                  minLength={12}
+                  maxLength={128}
+                  autoComplete="new-password"
+                  required
+                />
+              </label>
+              <div className="user-actions">
+                <button>パスワードを再設定</button>
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => setPasswordUser(null)}
+                >
+                  キャンセル
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+      </dialog>
     </section>
   );
 }
