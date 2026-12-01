@@ -13,6 +13,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     otherProperty = id(5);
   const directory = new URL("../supabase/migrations/", import.meta.url);
   const splitMailMigration = "20261201070643_split_mail_service_rates.sql";
+  const renameMailMigration = "20261201071916_rename_mail_image_report.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -73,7 +74,12 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
       create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;`);
     for (const file of (await readdir(directory))
-      .filter((name) => name.endsWith(".sql") && name !== splitMailMigration)
+      .filter(
+        (name) =>
+          name.endsWith(".sql") &&
+          name !== splitMailMigration &&
+          name !== renameMailMigration,
+      )
       .sort()) {
       if (file === "003_identifier_only.sql") {
         await db.query(
@@ -223,7 +229,12 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     await action(admin, "contract", schedule("mail_forward", [12]));
     await rate("mail_photo", 100);
     await rate("mail_forward", 250);
-    const report = (kind, reportId, status = "published") =>
+    const report = (
+      kind,
+      reportId,
+      status = "published",
+      expectedKind = kind,
+    ) =>
       as(admin, async () => {
         const { rows } = await db.query(
           "select public.save_patrol_report($1::jsonb, '[]'::jsonb) as report",
@@ -241,7 +252,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
             }),
           ],
         );
-        assert.equal(rows[0].report.kind, kind);
+        assert.equal(rows[0].report.kind, expectedKind);
       });
     await report("除草・清掃", id(40));
     await report("郵便物写真報告", id(41));
@@ -262,6 +273,24 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       (await lines(december)).map(({ item }) => item).sort(),
       ["システム利用料", "郵便物写真報告", "郵便物転送", "除草・清掃等"].sort(),
     );
+
+    const originalLines = await lines(december);
+    await db.exec(
+      await readFile(new URL(renameMailMigration, directory), "utf8"),
+    );
+    assert.equal(
+      (await db.query("select kind from public.reports where id=$1", [id(41)]))
+        .rows[0].kind,
+      "郵便物画像報告",
+    );
+    assert.deepEqual(await lines(december), originalLines);
+    assert.equal(await invoice("2026-12-01"), december);
+    assert.deepEqual(await amounts(), [100, 250, 600, 3000]);
+    assert.ok(
+      (await lines(december)).some(({ item }) => item === "郵便物画像報告"),
+    );
+    await report("郵便物画像報告", id(45));
+    await report("郵便物写真報告", id(46), "draft", "郵便物画像報告");
   } finally {
     await db.close();
   }

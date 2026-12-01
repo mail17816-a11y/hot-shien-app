@@ -155,7 +155,7 @@ export default function ReportEditor({
               >
                 {(report
                   ? [report.kind]
-                  : ["定期巡回", "除草・清掃等", "郵便物写真報告", "郵便物転送"]
+                  : ["定期巡回", "除草・清掃等", "郵便物画像報告", "郵便物転送"]
                 ).map((k) => (
                   <option key={k}>{k}</option>
                 ))}
