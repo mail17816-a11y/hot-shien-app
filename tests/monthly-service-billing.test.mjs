@@ -12,6 +12,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     other = id(4),
     otherProperty = id(5);
   const directory = new URL("../supabase/migrations/", import.meta.url);
+  const splitMailMigration = "20261201070643_split_mail_service_rates.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -72,7 +73,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
       create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;`);
     for (const file of (await readdir(directory))
-      .filter((name) => name.endsWith(".sql"))
+      .filter((name) => name.endsWith(".sql") && name !== splitMailMigration)
       .sort()) {
       if (file === "003_identifier_only.sql") {
         await db.query(
@@ -200,6 +201,67 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       { item: "システム利用料", amount_yen: 500 },
     ]);
     assert.equal(await invoice("2026-11-01"), november);
+
+    await action(admin, "publish", { id: november });
+    const novemberLines = await lines(november);
+    assert.ok(novemberLines.some(({ item }) => item === "除草・清掃"));
+    await db.exec(
+      await readFile(new URL(splitMailMigration, directory), "utf8"),
+    );
+    assert.deepEqual(await lines(november), novemberLines);
+    assert.equal(
+      (
+        await db.query(
+          "select item from public.customer_contracts where id=$1",
+          [work],
+        )
+      ).rows[0].item,
+      "除草・清掃等",
+    );
+
+    await action(admin, "contract", schedule("mail_photo", [12]));
+    await action(admin, "contract", schedule("mail_forward", [12]));
+    await rate("mail_photo", 100);
+    await rate("mail_forward", 250);
+    const report = (kind, reportId, status = "published") =>
+      as(admin, async () => {
+        const { rows } = await db.query(
+          "select public.save_patrol_report($1::jsonb, '[]'::jsonb) as report",
+          [
+            JSON.stringify({
+              id: reportId,
+              property_id: property,
+              kind,
+              body: "検証用の作業報告",
+              performed_on: "2026-12-02",
+              publication_status: status,
+              work_status: "completed",
+              photo_paths: [],
+              results: [],
+            }),
+          ],
+        );
+        assert.equal(rows[0].report.kind, kind);
+      });
+    await report("除草・清掃", id(40));
+    await report("郵便物写真報告", id(41));
+    await report("郵便物転送", id(42), "draft");
+
+    const december = await invoice("2026-12-01");
+    const amounts = async () =>
+      (await lines(december))
+        .map(({ amount_yen }) => amount_yen)
+        .sort((a, b) => a - b);
+    assert.deepEqual(await amounts(), [100, 600, 3000]);
+
+    await report("除草・清掃等", id(43));
+    await report("郵便物転送", id(44));
+    assert.equal(await invoice("2026-12-01"), december);
+    assert.deepEqual(await amounts(), [100, 250, 600, 3000]);
+    assert.deepEqual(
+      (await lines(december)).map(({ item }) => item).sort(),
+      ["システム利用料", "郵便物写真報告", "郵便物転送", "除草・清掃等"].sort(),
+    );
   } finally {
     await db.close();
   }
