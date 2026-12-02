@@ -693,6 +693,12 @@ fieldset {
   font-size: 12px;
   padding: 8px 12px;
 }
+.report-create-actions {
+  margin-bottom: 16px;
+}
+.report-editor-actions {
+  margin-top: 20px;
+}
 .user-editor {
   margin-top: 22px;
 }
