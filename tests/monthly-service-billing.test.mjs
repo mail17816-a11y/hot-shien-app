@@ -10,7 +10,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     customer = id(2),
     property = id(3),
     other = id(4),
-    otherProperty = id(5);
+    otherProperty = id(5),
+    worker = id(6);
   const directory = new URL("../supabase/migrations/", import.meta.url);
   const splitMailMigration = "20261201070643_split_mail_service_rates.sql";
   const renameMailMigration = "20261201071916_rename_mail_image_report.sql";
@@ -85,11 +86,14 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       .sort()) {
       if (file === "003_identifier_only.sql") {
         await db.query(
-          "insert into auth.users(id,email) values ($1,'admin@example.com'),($2,'customer@example.com'),($3,'other@example.com')",
-          [admin, customer, other],
+          "insert into auth.users(id,email) values ($1,'admin@example.com'),($2,'customer@example.com'),($3,'other@example.com'),($4,'worker@example.com')",
+          [admin, customer, other, worker],
         );
         await db.query("update public.profiles set role='admin' where id=$1", [
           admin,
+        ]);
+        await db.query("update public.profiles set role='worker' where id=$1", [
+          worker,
         ]);
       }
       await db.exec(await readFile(new URL(file, directory), "utf8"));
@@ -274,6 +278,52 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     await report("郵便物転送", id(44));
     assert.equal(await invoice("2026-12-01"), december);
     assert.deepEqual(await amounts(), [100, 250, 600, 3000]);
+    const workSchedule = (user, month) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query(
+              "select * from public.staff_work_schedule($1) order by service_code",
+              [month],
+            )
+          ).rows,
+      );
+    const decemberSchedule = await workSchedule(admin, "2026-12-01");
+    assert.deepEqual(
+      decemberSchedule.map((row) => row.service_code),
+      ["light_work", "mail", "mail_forward", "mail_photo", "patrol"],
+    );
+    assert.deepEqual(
+      await workSchedule(worker, "2026-12-01"),
+      decemberSchedule,
+    );
+    assert.deepEqual(Object.keys(decemberSchedule[0]).sort(), [
+      "contract_id",
+      "item",
+      "property_id",
+      "property_number",
+      "service_code",
+    ]);
+    assert.ok(
+      !(await workSchedule(worker, "2026-10-01")).some(
+        (row) => row.service_code === "light_work",
+      ),
+    );
+    await assert.rejects(
+      workSchedule(customer, "2026-12-01"),
+      /作業予定を閲覧できません/,
+    );
+    await assert.rejects(
+      workSchedule(worker, "2026-12-02"),
+      /対象月を指定してください/,
+    );
+    await as(worker, async () =>
+      assert.deepEqual(
+        (await db.query("select * from public.service_rates")).rows,
+        [],
+      ),
+    );
     assert.deepEqual(
       (await lines(december)).map(({ item }) => item).sort(),
       ["システム利用料", "郵便物写真報告", "郵便物転送", "除草・清掃等"].sort(),
@@ -343,6 +393,18 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     );
     assert.equal(await invoice("2026-12-01"), december);
     assert.deepEqual(await amounts(), [100, 250, 600, 3000]);
+    await db.query("update public.properties set customer_id=$1 where id=$2", [
+      other,
+      property,
+    ]);
+    assert.deepEqual(await workSchedule(worker, "2026-12-01"), []);
+    await db.query("update public.profiles set active=false where id=$1", [
+      worker,
+    ]);
+    await assert.rejects(
+      workSchedule(worker, "2026-12-01"),
+      /作業予定を閲覧できません/,
+    );
   } finally {
     await db.close();
   }

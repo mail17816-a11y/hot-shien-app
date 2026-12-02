@@ -48,6 +48,8 @@ const localTime = (value?: string | null) =>
 export default function ReportEditor({
   report,
   property,
+  initialKind,
+  initialDate,
   subjects,
   items,
   profile,
@@ -61,6 +63,8 @@ export default function ReportEditor({
 }: {
   report?: Report;
   property?: Property;
+  initialKind?: string;
+  initialDate?: string;
   subjects: InspectionSubject[];
   items: InspectionItem[];
   profile?: InspectionProfile;
@@ -76,7 +80,7 @@ export default function ReportEditor({
   ) => Promise<boolean>;
   onClose: () => void;
 }) {
-  const [kind, setKind] = useState(report?.kind || "定期巡回");
+  const [kind, setKind] = useState(report?.kind || initialKind || "定期巡回");
   const [work, setWork] = useState(report?.work_status || "completed");
   const inspection = report
     ? report.inspection_version != null
@@ -245,7 +249,8 @@ export default function ReportEditor({
                 name="date"
                 type="date"
                 defaultValue={
-                  report?.performed_on ||
+                  report?.performed_on ??
+                  initialDate ??
                   new Intl.DateTimeFormat("sv-SE", {
                     timeZone: "Asia/Tokyo",
                   }).format(new Date())

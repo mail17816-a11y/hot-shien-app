@@ -177,6 +177,14 @@ const server = http.createServer(async (req, res) => {
         );
         return send(200, result.rows);
       }
+      if (url.pathname === "/rest/v1/rpc/staff_work_schedule") {
+        const { p_month } = JSON.parse(body);
+        const result = await db.query(
+          "select * from public.staff_work_schedule($1) order by property_number,service_code,contract_id limit $2 offset $3",
+          [p_month, Number(url.searchParams.get("limit") || 1000), Number(url.searchParams.get("offset") || 0)],
+        );
+        return send(200, result.rows);
+      }
       if (url.pathname.startsWith("/rest/v1/rpc/")) {
         const name = url.pathname.split("/").pop();
         if (!rpc[name]) throw new Error("unknown RPC");
