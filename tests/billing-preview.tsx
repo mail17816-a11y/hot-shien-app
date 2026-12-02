@@ -103,6 +103,7 @@ function Preview() {
           customerId={customer.id}
           onCustomer={() => {}}
           busy={false}
+          onExport={async () => setMessage("請求CSVの出力操作を確認しました。")}
           onAction={async (action, data) => {
             setMessage(`${action}の入力を受け取りました`);
             if (action === "publish")

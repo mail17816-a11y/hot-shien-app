@@ -629,7 +629,7 @@ export default function Billing({
             >
               {draft ? "下書きを再作成" : "請求情報の下書きを作成"}
             </button>
-            <small>
+            <small className="invoice-create-note">
               実費は作成後・公開後も訂正でき、関連する請求情報へ反映されます。請求から実費を外す場合や契約を変更した場合は、下書きを再作成してください。
             </small>
           </section>
@@ -653,7 +653,7 @@ export default function Billing({
                   corrections={invoiceCorrections}
                 />
                 {onExport && invoice.status !== "cancelled" && (
-                  <div>
+                  <div className="invoice-csv-action">
                     <button
                       type="button"
                       className="quiet"
