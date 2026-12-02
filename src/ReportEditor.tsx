@@ -1,9 +1,19 @@
-import { useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import type { Report, Property } from "./Timeline";
-import { ExpenseInputs } from "./Expenses";
+import { ExpenseInputs, type Expense } from "./Expenses";
+import { InspectionReportDetails } from "./InspectionReportDetails";
 import {
   targetItems,
   resultOptions,
+  isLightWork,
+  maxReportWorkUnits,
   type InspectionItem,
   type InspectionSubject,
   type InspectionProfile,
@@ -11,6 +21,21 @@ import {
   type InspectionResult,
   type ReportSave,
 } from "./inspections";
+type PendingReport = {
+  data: ReportSave;
+  files: File[];
+  expenses: Pick<Expense, "item" | "amount_yen">[];
+};
+
+function PreviewPhoto({ file }: { file: File }) {
+  const [url, setUrl] = useState("");
+  useEffect(() => {
+    const objectUrl = URL.createObjectURL(file);
+    setUrl(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [file]);
+  return url && <img src={url} alt={file.name} />;
+}
 const localTime = (value?: string | null) =>
   value
     ? new Intl.DateTimeFormat("sv-SE", {
@@ -29,6 +54,8 @@ export default function ReportEditor({
   targets,
   results,
   busy,
+  savedExpenses = [],
+  onChange,
   onSave,
   onClose,
 }: {
@@ -40,6 +67,8 @@ export default function ReportEditor({
   targets: InspectionTarget[];
   results: InspectionResult[];
   busy: boolean;
+  savedExpenses?: Expense[];
+  onChange: () => void;
   onSave: (
     data: ReportSave,
     files: File[],
@@ -68,6 +97,18 @@ export default function ReportEditor({
     ),
   );
   const [kept, setKept] = useState(report?.photo_paths || []);
+  const [workUnits, setWorkUnits] = useState(
+    report?.work_units?.toString() ?? "",
+  );
+  const [preview, setPreview] = useState<PendingReport | null>(null);
+  const [formError, setFormError] = useState("");
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const previewTitle = useId();
+  useLayoutEffect(() => {
+    const dialog = previewDialog.current;
+    if (preview && !dialog?.open) dialog?.showModal();
+    if (!preview && dialog?.open) dialog.close();
+  }, [preview]);
   const canInspect =
     Boolean(profile) &&
     !targets.some((t) => t.availability === "unknown") &&
@@ -78,12 +119,13 @@ export default function ReportEditor({
     );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setFormError("");
     const form = event.currentTarget,
       data = new FormData(form),
       day = String(data.get("date"));
-    const publication = (
-      event.nativeEvent as SubmitEvent
-    ).submitter?.getAttribute("value") as "draft" | "published";
+    const wantsPreview =
+      (event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
+      "preview";
     const reason = String(data.get("reason") || "").trim();
     const unperformed = String(data.get("not_performed_reason") || "").trim();
     const selectedResults = inspection
@@ -107,16 +149,18 @@ export default function ReportEditor({
       item: String(item).trim(),
       amount_yen: Number(data.getAll("expense_amount")[i]),
     }));
-    const saved = await onSave(
-      {
+    const pending: PendingReport = {
+      data: {
         id: report?.id,
         revision: report?.revision,
         property_id: property?.id || "",
         kind,
         body: String(data.get("body")).trim(),
         performed_on: day,
-        publication_status: publication || "draft",
+        publication_status: wantsPreview ? "published" : "draft",
         work_status: work,
+        work_units:
+          isLightWork(kind) && work === "completed" ? Number(workUnits) : null,
         not_performed_reason: unperformed,
         started_at: data.get("start_time")
           ? `${day}T${data.get("start_time")}:00+09:00`
@@ -129,8 +173,42 @@ export default function ReportEditor({
         reason,
       },
       files,
-      costs,
-    );
+      expenses: costs,
+    };
+    if (wantsPreview) {
+      if (
+        inspection &&
+        work === "completed" &&
+        (!pending.data.started_at ||
+          !pending.data.finished_at ||
+          selectedResults.some((row) => row.status === "unconfirmed"))
+      ) {
+        setFormError(
+          "公開するには、開始・終了時刻を入力し、未確認の点検項目を確認してください。",
+        );
+        return;
+      }
+      if (
+        kept.length + files.length > 10 ||
+        files.some(
+          (file) =>
+            file.size > 10 * 1024 * 1024 ||
+            !["image/jpeg", "image/png", "image/webp"].includes(file.type),
+        )
+      ) {
+        setFormError(
+          "写真は合計10枚までで、1枚10MB以下のJPEG・PNG・WebPを選んでください。",
+        );
+        return;
+      }
+      setPreview(pending);
+    } else {
+      await save(pending);
+    }
+  }
+  async function save(pending: PendingReport) {
+    if (busy) return;
+    const saved = await onSave(pending.data, pending.files, pending.expenses);
     if (saved) onClose();
   }
   return (
@@ -142,7 +220,7 @@ export default function ReportEditor({
           ? "：公開済み報告の訂正は顧客にも通知されます。"
           : "：下書きは顧客には表示されません。"}
       </p>
-      <form onSubmit={submit}>
+      <form onSubmit={submit} onChange={onChange}>
         <fieldset disabled={busy || !property}>
           <div className="row">
             <label>
@@ -214,6 +292,20 @@ export default function ReportEditor({
                 required
                 maxLength={2000}
                 defaultValue={report?.not_performed_reason}
+              />
+            </label>
+          )}
+          {isLightWork(kind) && work === "completed" && (
+            <label>
+              実績単位数
+              <input
+                type="number"
+                min={1}
+                max={maxReportWorkUnits}
+                step={1}
+                value={workUnits}
+                onChange={(event) => setWorkUnits(event.target.value)}
+                required
               />
             </label>
           )}
@@ -372,9 +464,16 @@ export default function ReportEditor({
           )}
           {report && (
             <label>
-              編集理由（顧客にも表示されます）
+              {report.publication_status === "published"
+                ? "編集理由（顧客にも表示されます）"
+                : "編集理由"}
               <textarea name="reason" rows={2} required maxLength={2000} />
             </label>
+          )}
+          {formError && (
+            <p className="error" role="alert">
+              {formError}
+            </p>
           )}
           <div className="user-actions">
             {report?.publication_status !== "published" && (
@@ -388,12 +487,12 @@ export default function ReportEditor({
             )}
             <button
               name="publication_status"
-              value="published"
+              value="preview"
               disabled={busy || (!report && inspection && !canInspect)}
             >
               {report?.publication_status === "published"
-                ? "訂正を保存"
-                : "確認して顧客に公開"}
+                ? "訂正内容をプレビュー"
+                : "公開前プレビュー"}
             </button>
             <button type="button" className="quiet" onClick={onClose}>
               編集を閉じる
@@ -401,6 +500,93 @@ export default function ReportEditor({
           </div>
         </fieldset>
       </form>
+      <dialog
+        ref={previewDialog}
+        className="report-preview-dialog"
+        aria-labelledby={previewTitle}
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!busy) setPreview(null);
+        }}
+      >
+        {preview && (
+          <>
+            <h2 id={previewTitle}>顧客に表示される内容</h2>
+            <p>
+              {property?.property_number} ／ {preview.data.kind} ／{" "}
+              {preview.data.performed_on}
+            </p>
+            <p className="body">{preview.data.body}</p>
+            <InspectionReportDetails
+              report={{
+                ...preview.data,
+                inspection_version: inspection
+                  ? (report?.inspection_version ?? profile?.template_version)
+                  : null,
+              }}
+              subjects={subjects}
+              items={items}
+              results={preview.data.results}
+            />
+            <h3>
+              写真（{preview.data.photo_paths.length + preview.files.length}枚）
+            </h3>
+            <div className="photos">
+              {preview.data.photo_paths.map((path, i) => {
+                const url = report?.urls?.[report.photo_paths.indexOf(path)];
+                return url ? (
+                  <img key={path} src={url} alt={`登録済み写真 ${i + 1}`} />
+                ) : (
+                  <p key={path}>
+                    登録済み写真 {i + 1}（プレビューを取得できません）
+                  </p>
+                );
+              })}
+              {preview.files.map((file, i) => (
+                <PreviewPhoto key={i} file={file} />
+              ))}
+            </div>
+            <h3>実費</h3>
+            {(report ? savedExpenses : preview.expenses).length ? (
+              <ul>
+                {(report ? savedExpenses : preview.expenses).map(
+                  (expense, i) => (
+                    <li key={i}>
+                      {expense.item} ／{" "}
+                      {expense.amount_yen.toLocaleString("ja-JP")}円
+                    </li>
+                  ),
+                )}
+              </ul>
+            ) : (
+              <p>なし</p>
+            )}
+            {report?.publication_status === "published" && (
+              <p className="body">編集理由　{preview.data.reason}</p>
+            )}
+            <div className="user-actions">
+              <button
+                type="button"
+                className="quiet"
+                onClick={() => setPreview(null)}
+              >
+                入力に戻る
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPreview(null);
+                  void save(preview);
+                }}
+              >
+                {report?.publication_status === "published"
+                  ? "訂正を保存"
+                  : "顧客に公開"}
+              </button>
+            </div>
+          </>
+        )}
+      </dialog>
     </section>
   );
 }

@@ -720,7 +720,8 @@ fieldset {
 .user-row-actions {
   flex-wrap: nowrap;
 }
-.password-dialog {
+.password-dialog,
+.report-preview-dialog {
   box-sizing: border-box;
   width: min(440px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -730,10 +731,16 @@ fieldset {
   background: white;
   color: inherit;
 }
-.password-dialog::backdrop {
+.report-preview-dialog {
+  width: min(680px, calc(100vw - 32px));
+  overflow-wrap: anywhere;
+}
+.password-dialog::backdrop,
+.report-preview-dialog::backdrop {
   background: rgb(24 38 31 / 45%);
 }
-.password-dialog h3 {
+.password-dialog h3,
+.report-preview-dialog h2 {
   margin-top: 0;
   overflow-wrap: anywhere;
 }

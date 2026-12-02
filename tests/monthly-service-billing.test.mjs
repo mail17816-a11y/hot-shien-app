@@ -14,6 +14,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const directory = new URL("../supabase/migrations/", import.meta.url);
   const splitMailMigration = "20261201070643_split_mail_service_rates.sql";
   const renameMailMigration = "20261201071916_rename_mail_image_report.sql";
+  const workUnitsMigration = "20261202055800_report_work_units.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -78,7 +79,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
         (name) =>
           name.endsWith(".sql") &&
           name !== splitMailMigration &&
-          name !== renameMailMigration,
+          name !== renameMailMigration &&
+          name !== workUnitsMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -234,6 +236,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       reportId,
       status = "published",
       expectedKind = kind,
+      attributes = {},
     ) =>
       as(admin, async () => {
         const { rows } = await db.query(
@@ -249,10 +252,12 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
               work_status: "completed",
               photo_paths: [],
               results: [],
+              ...attributes,
             }),
           ],
         );
         assert.equal(rows[0].report.kind, expectedKind);
+        return rows[0].report;
       });
     await report("除草・清掃", id(40));
     await report("郵便物写真報告", id(41));
@@ -291,6 +296,53 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     );
     await report("郵便物画像報告", id(45));
     await report("郵便物写真報告", id(46), "draft", "郵便物画像報告");
+    await db.exec(
+      await readFile(new URL(workUnitsMigration, directory), "utf8"),
+    );
+    assert.equal(
+      (
+        await db.query("select work_units from public.reports where id=$1", [
+          id(43),
+        ])
+      ).rows[0].work_units,
+      null,
+    );
+    assert.equal(
+      (
+        await report("除草・清掃等", id(47), "draft", "除草・清掃等", {
+          work_units: 3,
+        })
+      ).work_units,
+      3,
+    );
+    const corrected = await report(
+      "除草・清掃等",
+      id(47),
+      "published",
+      "除草・清掃等",
+      {
+        revision: 1,
+        reason: "実績を確認",
+        work_units: 4,
+      },
+    );
+    assert.equal(corrected.work_units, 4);
+    const history = await db.query(
+      "select after_values from public.report_revisions where report_id=$1",
+      [id(47)],
+    );
+    assert.equal(history.rows[0].after_values.work_units, 4);
+    for (const work_units of [0, 1.25, 2_147_483_648, null])
+      await assert.rejects(
+        report("除草・清掃等", id(48), "draft", "除草・清掃等", { work_units }),
+        /実績単位数/,
+      );
+    await assert.rejects(
+      report("郵便物転送", id(49), "draft", "郵便物転送", { work_units: 2 }),
+      /実績単位数/,
+    );
+    assert.equal(await invoice("2026-12-01"), december);
+    assert.deepEqual(await amounts(), [100, 250, 600, 3000]);
   } finally {
     await db.close();
   }

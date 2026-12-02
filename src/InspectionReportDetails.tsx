@@ -14,7 +14,16 @@ export function InspectionReportDetails({
   items,
   results,
 }: {
-  report: Report;
+  report: Pick<
+    Report,
+    | "publication_status"
+    | "started_at"
+    | "finished_at"
+    | "work_status"
+    | "work_units"
+    | "not_performed_reason"
+    | "inspection_version"
+  >;
   subjects: InspectionSubject[];
   items: InspectionItem[];
   results: InspectionResult[];
@@ -35,6 +44,7 @@ export function InspectionReportDetails({
           <strong>作業未実施</strong>：{report.not_performed_reason}
         </p>
       )}
+      {report.work_units != null && <p>実績単位数 {report.work_units} 単位</p>}
       {report.inspection_version != null && (
         <details>
           <summary>点検結果（{results.length}項目）</summary>
@@ -92,6 +102,7 @@ const labels: Record<string, string> = {
   photo_paths: "写真",
   publication_status: "公開状態",
   work_status: "実施状態",
+  work_units: "実績単位数",
   not_performed_reason: "作業未実施の理由",
   started_at: "開始日時",
   finished_at: "終了日時",
