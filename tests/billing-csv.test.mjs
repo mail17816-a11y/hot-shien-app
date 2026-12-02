@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildBillingCsv } from "../src/billingCsv.ts";
+import { buildBillingCsv, buildMonthlyBillingCsv } from "../src/billingCsv.ts";
 
 const exportedAt = "2026-11-30T02:03:04.000Z";
 const line = {
@@ -17,6 +17,32 @@ const line = {
     customer: { customer_number: "00025" },
   },
 };
+
+test("monthly CSV keeps each customer's number, invoice ID and state", () => {
+  const { filename, content } = buildMonthlyBillingCsv(
+    [
+      { ...line, item: "作業分" },
+      {
+        ...line,
+        id: "line-2",
+        invoice_id: "invoice-2",
+        item: "送料",
+        category: "expense",
+        billing_invoices: {
+          ...line.billing_invoices,
+          status: "published",
+          customer: { customer_number: "00026" },
+        },
+      },
+    ],
+    "2026-11",
+    exportedAt,
+  );
+  assert.equal(filename, "patch-work-billing-all-2026-11.csv");
+  assert.match(content, /,00025,2026-11,invoice-1,draft,line-1,/);
+  assert.match(content, /,00026,2026-11,invoice-2,published,line-2,/);
+  assert.equal(content.split("\r\n").length, 4);
+});
 
 test("exports a customer and month with separate work and expense rows", () => {
   const { filename, content } = buildBillingCsv(

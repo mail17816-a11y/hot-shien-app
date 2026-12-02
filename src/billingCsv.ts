@@ -1,4 +1,4 @@
-type BillingCsvLine = {
+export type BillingCsvLine = {
   id: string;
   invoice_id: string;
   property_number: string;
@@ -52,7 +52,39 @@ export function buildBillingCsv(
   if (!customerNumber)
     throw new Error("顧客番号が未登録のため、CSVを出力できません。");
   const month = invoice.period.slice(0, 7);
+  return serializeBillingCsv(
+    lines,
+    `patch-work-billing-${customerNumber}-${month}.csv`,
+    exportedAt,
+  );
+}
+
+export function buildMonthlyBillingCsv(
+  lines: BillingCsvLine[],
+  month: string,
+  exportedAt: string,
+) {
+  if (!lines.length)
+    throw new Error("この月に出力できる請求明細がありません。");
+  return serializeBillingCsv(
+    lines,
+    `patch-work-billing-all-${month}.csv`,
+    exportedAt,
+  );
+}
+
+function serializeBillingCsv(
+  lines: BillingCsvLine[],
+  filename: string,
+  exportedAt: string,
+) {
   const rows = lines.map((line) => {
+    const invoice = line.billing_invoices;
+    const customerNumber = invoice.customer.customer_number;
+    if (!customerNumber)
+      throw new Error(
+        "顧客番号が未登録の請求があるため、CSVを出力できません。",
+      );
     // The importer removes one leading apostrophe from item in format version 1.
     const item = /^'|^[\t\r\n]|^\s*[=+\-@＝＋－＠]/u.test(line.item)
       ? `'${line.item}`
@@ -61,7 +93,7 @@ export function buildBillingCsv(
       1,
       exportedAt,
       customerNumber,
-      month,
+      invoice.period.slice(0, 7),
       line.invoice_id,
       invoice.status,
       line.id,
@@ -75,7 +107,7 @@ export function buildBillingCsv(
       .join(",");
   });
   return {
-    filename: `patch-work-billing-${customerNumber}-${month}.csv`,
+    filename,
     content: `\uFEFF${[columns.join(","), ...rows].join("\r\n")}\r\n`,
   };
 }
