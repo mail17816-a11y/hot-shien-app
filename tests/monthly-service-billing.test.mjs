@@ -393,6 +393,128 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     );
     assert.equal(await invoice("2026-12-01"), december);
     assert.deepEqual(await amounts(), [100, 250, 600, 3000]);
+    const month = "2026-12-01";
+    const bulkPreview = (user, period = month) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query(
+              "select public.preview_monthly_billing($1) as data",
+              [period],
+            )
+          ).rows[0].data,
+      );
+    const bulkCreate = (user, rows) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query(
+              "select public.create_monthly_billing_drafts($1,$2) as data",
+              [month, JSON.stringify(rows)],
+            )
+          ).rows[0].data,
+      );
+    const bulkExport = (user) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query("select public.export_monthly_billing($1) as data", [
+              month,
+            ])
+          ).rows[0].data,
+      );
+    await db.query(
+      "insert into public.reports(id,property_id,author_id,kind,body,performed_on,publication_status,published_at) values ($1,$2,$3,'郵便物転送','実費の検証','2026-11-02','published',now()),($4,$2,$3,'郵便物転送','未公開の実費','2026-12-02','draft',null)",
+      [id(70), otherProperty, admin, id(71)],
+    );
+    await db.query(
+      "insert into public.report_expenses(id,report_id,item,amount_yen) values ($1,$2,'送料',300),($3,$2,'資材費',200),($4,$5,'下書きの実費',100)",
+      [id(72), id(70), id(73), id(74), id(71)],
+    );
+    await assert.rejects(bulkPreview(worker), /管理者権限/);
+    await assert.rejects(
+      bulkCreate(customer, [{ customer_id: customer, expenses: [] }]),
+      /管理者権限/,
+    );
+    await assert.rejects(bulkExport(customer), /管理者権限/);
+    assert.equal(
+      (await bulkPreview(admin, "2026-11-01")).find(
+        (row) => row.customer_id === customer,
+      ).status,
+      "existing_published",
+    );
+    const preview = await bulkPreview(admin);
+    const otherCandidate = preview.find((row) => row.customer_id === other);
+    assert.equal(
+      preview.find((row) => row.customer_id === customer).status,
+      "existing_draft",
+    );
+    assert.equal(otherCandidate.status, "ready");
+    assert.deepEqual(
+      otherCandidate.expenses.map((expense) => expense.id),
+      [id(72), id(73)],
+    );
+
+    const savedDecember = await lines(december);
+    const selected = otherCandidate.expenses[0];
+    const stale = await bulkCreate(admin, [
+      {
+        customer_id: other,
+        expenses: [{ ...selected, amount_yen: selected.amount_yen + 1 }],
+      },
+    ]);
+    assert.equal(stale[0].status, "failed");
+    assert.match(stale[0].reason, /実費が変更/);
+    const results = await bulkCreate(admin, [
+      { customer_id: customer, expenses: [] },
+      { customer_id: id(99), expenses: [] },
+      { customer_id: other, expenses: [selected] },
+    ]);
+    assert.deepEqual(
+      results.map((row) => row.status),
+      ["skipped", "failed", "created"],
+    );
+    assert.deepEqual(await lines(december), savedDecember);
+    assert.deepEqual(await lines(results[2].invoice_id), [
+      { item: "送料", amount_yen: 300 },
+    ]);
+    assert.equal(
+      (
+        await db.query(
+          "select billed_at from public.report_expenses where id=$1",
+          [id(73)],
+        )
+      ).rows[0].billed_at,
+      null,
+    );
+    const retry = await bulkCreate(admin, [
+      { customer_id: other, expenses: [otherCandidate.expenses[1]] },
+    ]);
+    assert.equal(retry[0].status, "skipped");
+    assert.deepEqual(await lines(results[2].invoice_id), [
+      { item: "送料", amount_yen: 300 },
+    ]);
+    const exported = await bulkExport(admin);
+    assert.deepEqual(
+      [
+        ...new Set(
+          exported.map(
+            (line) => line.billing_invoices.customer.customer_number,
+          ),
+        ),
+      ],
+      ["CUSTOMER", "OTHER"],
+    );
+    assert.ok(
+      exported.every(
+        (line) =>
+          line.billing_invoices.status === "draft" &&
+          line.billing_invoices.period === month,
+      ),
+    );
     await db.query("update public.properties set customer_id=$1 where id=$2", [
       other,
       property,

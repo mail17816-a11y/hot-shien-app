@@ -741,6 +741,14 @@ fieldset {
   width: min(680px, calc(100vw - 32px));
   overflow-wrap: anywhere;
 }
+.bulk-billing-review details {
+  margin-block: 12px;
+  padding-block: 8px;
+  border-block-end: 1px solid #e5eae2;
+}
+.bulk-billing-review fieldset > .user-actions:last-child {
+  margin-top: 16px;
+}
 .password-dialog::backdrop,
 .report-preview-dialog::backdrop {
   background: rgb(24 38 31 / 45%);

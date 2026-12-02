@@ -120,6 +120,9 @@ const rpc = {
   save_patrol_report: ["p_data", "p_expenses"],
   correct_report_expense: ["p_data"],
   billing_action: ["p_action", "p_data"],
+  preview_monthly_billing: ["p_month"],
+  create_monthly_billing_drafts: ["p_month", "p_customers"],
+  export_monthly_billing: ["p_month"],
 };
 const server = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");

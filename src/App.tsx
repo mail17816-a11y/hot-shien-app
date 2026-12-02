@@ -42,7 +42,15 @@ import Billing, {
   type ServiceRate,
   type ServiceScheduleMonth,
 } from "./Billing";
-import { buildBillingCsv } from "./billingCsv";
+import BulkBilling, {
+  type BulkBillingRequest,
+  type BulkBillingResult,
+} from "./BulkBilling";
+import {
+  buildBillingCsv,
+  buildMonthlyBillingCsv,
+  type BillingCsvLine,
+} from "./billingCsv";
 import Timeline, {
   type Profile,
   type Property,
@@ -75,6 +83,24 @@ const errorText = (e: unknown) =>
     : typeof e === "object" && e && "message" in e
       ? String(e.message)
       : "処理に失敗しました。再度お試しください。";
+function downloadBillingCsv({
+  filename,
+  content,
+}: {
+  filename: string;
+  content: string;
+}) {
+  const url = URL.createObjectURL(
+    new Blob([content], { type: "text/csv;charset=utf-8" }),
+  );
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
 export default function App() {
   const generation = useRef(0);
   const renderGeneration = generation.current;
@@ -491,21 +517,77 @@ export default function App() {
     if (result.error)
       throw new Error("請求明細を取得できませんでした。再度お試しください。");
 
-    const { filename, content } = buildBillingCsv(
-      result.data,
-      result.count,
-      new Date().toISOString(),
+    downloadBillingCsv(
+      buildBillingCsv(result.data, result.count, new Date().toISOString()),
     );
-    const url = URL.createObjectURL(
-      new Blob([content], { type: "text/csv;charset=utf-8" }),
+  }
+  async function previewMonthlyBilling(month: string) {
+    const version = generation.current;
+    const { data, error } = await db!.rpc("preview_monthly_billing", {
+      p_month: `${month}-01`,
+    });
+    if (version !== generation.current || error)
+      throw new Error("請求候補を取得できませんでした。再度お試しください。");
+    return data;
+  }
+  async function createMonthlyDrafts(
+    month: string,
+    customers: BulkBillingRequest[],
+  ) {
+    const version = generation.current;
+    const results: BulkBillingResult[] = [];
+    const batchSize = 25;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      for (let offset = 0; offset < customers.length; offset += batchSize) {
+        const batch = customers.slice(offset, offset + batchSize);
+        const { data, error } = await db!.rpc("create_monthly_billing_drafts", {
+          p_month: `${month}-01`,
+          p_customers: batch,
+        });
+        if (version !== generation.current) return [];
+        if (error || !Array.isArray(data) || data.length !== batch.length) {
+          for (const [index, customer] of customers.slice(offset).entries()) {
+            results.push({
+              customer_id: customer.customer_id,
+              status: "unknown",
+              reason:
+                index < batch.length
+                  ? "処理結果を確認できませんでした。請求一覧を更新して確認してください"
+                  : "前の処理を確認できず、作成を中断しました",
+            });
+          }
+          break;
+        }
+        results.push(...(data as BulkBillingResult[]));
+      }
+      await load().catch((error) => {
+        if (version === generation.current) setError(errorText(error));
+      });
+      return results;
+    } finally {
+      if (version === generation.current) setBusy(false);
+    }
+  }
+  async function exportMonthlyBilling(month: string) {
+    const version = generation.current;
+    const { data, error } = await db!.rpc("export_monthly_billing", {
+      p_month: `${month}-01`,
+    });
+    if (version !== generation.current) return;
+    if (error || !Array.isArray(data))
+      throw new Error(
+        "対象月の請求を取得できませんでした。再度お試しください。",
+      );
+    downloadBillingCsv(
+      buildMonthlyBillingCsv(
+        data as BillingCsvLine[],
+        month,
+        new Date().toISOString(),
+      ),
     );
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   }
   async function invokeAdminUsers(
     operation:
@@ -1426,31 +1508,39 @@ export default function App() {
               />
             )}
             {tab === "billing" && profile.role === "admin" && (
-              <Billing
-                users={people}
-                properties={properties}
-                contracts={contracts}
-                scheduleMonths={scheduleMonths}
-                rates={serviceRates}
-                invoices={invoices}
-                lines={invoiceLines}
-                invoiceCorrections={invoiceCorrections}
-                expenses={expenses}
-                reports={reports}
-                customerId={billingCustomer}
-                onCustomer={setBillingCustomer}
-                busy={busy}
-                onExport={exportBillingCsv}
-                onAction={(kind, data) =>
-                  action(async () => {
-                    const result = await db!.rpc("billing_action", {
-                      p_action: kind,
-                      p_data: data,
-                    });
-                    if (result.error) throw result.error;
-                  })
-                }
-              />
+              <>
+                <BulkBilling
+                  busy={busy}
+                  onPreview={previewMonthlyBilling}
+                  onCreate={createMonthlyDrafts}
+                  onExport={exportMonthlyBilling}
+                />
+                <Billing
+                  users={people}
+                  properties={properties}
+                  contracts={contracts}
+                  scheduleMonths={scheduleMonths}
+                  rates={serviceRates}
+                  invoices={invoices}
+                  lines={invoiceLines}
+                  invoiceCorrections={invoiceCorrections}
+                  expenses={expenses}
+                  reports={reports}
+                  customerId={billingCustomer}
+                  onCustomer={setBillingCustomer}
+                  busy={busy}
+                  onExport={exportBillingCsv}
+                  onAction={(kind, data) =>
+                    action(async () => {
+                      const result = await db!.rpc("billing_action", {
+                        p_action: kind,
+                        p_data: data,
+                      });
+                      if (result.error) throw result.error;
+                    })
+                  }
+                />
+              </>
             )}
             {tab === "users" && profile.role === "admin" && (
               <section className="panel">
