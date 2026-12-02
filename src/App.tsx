@@ -1131,7 +1131,7 @@ export default function App() {
             )}
             {tab === "report" && profile.role !== "customer" && (
               <>
-                <div className="user-actions">
+                <div className="user-actions report-create-actions">
                   <button
                     disabled={busy}
                     onClick={() => {

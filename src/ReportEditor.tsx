@@ -480,7 +480,7 @@ export default function ReportEditor({
               {formError}
             </p>
           )}
-          <div className="user-actions">
+          <div className="user-actions report-editor-actions">
             {report?.publication_status !== "published" && (
               <button
                 name="publication_status"
