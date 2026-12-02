@@ -774,6 +774,12 @@ fieldset {
 .invoice-details .inbox-scroll {
   margin-top: 16px;
 }
+.invoice-create-note {
+  margin-top: 12px;
+}
+.invoice-csv-action {
+  margin-block: 16px 12px;
+}
 .property-registration form .user-actions {
   margin-top: 18px;
 }
