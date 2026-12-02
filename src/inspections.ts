@@ -55,6 +55,7 @@ export type ReportSave = {
   performed_on: string;
   publication_status: "draft" | "published";
   work_status: "completed" | "not_performed";
+  work_units: number | null;
   not_performed_reason: string;
   started_at: string | null;
   finished_at: string | null;
@@ -62,6 +63,9 @@ export type ReportSave = {
   photo_paths: string[];
   reason: string;
 };
+export const maxReportWorkUnits = 2_147_483_647;
+export const isLightWork = (kind: string) =>
+  kind === "除草・清掃等" || kind === "除草・清掃";
 export const resultOptions = {
   yesno: [
     ["absent", "無し"],

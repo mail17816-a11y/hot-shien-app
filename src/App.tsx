@@ -1,4 +1,10 @@
-import { useEffect, useState, useRef, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  useRef,
+  type FormEvent,
+} from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase as db } from "./supabase";
 import { loginEmail, normalizePropertyNumber, jwtIssuedAt } from "./login";
@@ -103,6 +109,27 @@ export default function App() {
   const [reportRevisions, setReportRevisions] = useState<ReportRevision[]>([]);
   const [editingReportId, setEditingReportId] = useState("");
   const [reportEditorOpen, setReportEditorOpen] = useState(true);
+  const reportDirty = useRef(false);
+  const confirmReportNavigation = useCallback(() => {
+    if (!reportDirty.current) return true;
+    if (
+      !window.confirm(
+        "作業報告に未保存の入力があります。破棄して移動しますか？",
+      )
+    )
+      return false;
+    reportDirty.current = false;
+    return true;
+  }, []);
+  useEffect(() => {
+    function protectReport(event: BeforeUnloadEvent) {
+      if (!reportDirty.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", protectReport);
+    return () => window.removeEventListener("beforeunload", protectReport);
+  }, []);
   const [configuringProperty, setConfiguringProperty] = useState("");
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [scheduleMonths, setScheduleMonths] = useState<ServiceScheduleMonth[]>(
@@ -151,6 +178,7 @@ export default function App() {
       setInspectionTargets([]);
       setInspectionResults([]);
       setReportRevisions([]);
+      reportDirty.current = false;
       setEditingReportId("");
       setReportEditorOpen(true);
       setConfiguringProperty("");
@@ -186,7 +214,7 @@ export default function App() {
   }
   function openReport(id: string) {
     const report = reports.find((row) => row.id === id);
-    if (!report) return;
+    if (!report || !confirmReportNavigation()) return;
     setTab("timeline");
     setSelected(report.property_id);
     setFocusedReportId(id);
@@ -201,6 +229,16 @@ export default function App() {
       const id = hash.slice(8);
       const report = reports.find((row) => row.id === id);
       if (!report) return;
+      if (!confirmReportNavigation()) {
+        window.history.replaceState(
+          null,
+          "",
+          window.location.pathname +
+            window.location.search +
+            lastReportHash.current,
+        );
+        return;
+      }
       setTab("timeline");
       setSelected(report.property_id);
       setFocusedReportId(id);
@@ -209,7 +247,7 @@ export default function App() {
     followReportLink();
     window.addEventListener("hashchange", followReportLink);
     return () => window.removeEventListener("hashchange", followReportLink);
-  }, [reports]);
+  }, [reports, confirmReportNavigation]);
   async function load() {
     if (!db || !session || renderGeneration !== generation.current) return;
     const version = generation.current;
@@ -589,6 +627,7 @@ export default function App() {
     });
   }
   function editReport(report: Report) {
+    if (!confirmReportNavigation()) return;
     clearReportFocus();
     setSelected(report.property_id);
     setEditingReportId(report.id);
@@ -680,6 +719,7 @@ export default function App() {
         await load().catch(() => {});
         throw error;
       }
+      reportDirty.current = false;
       await load();
       requireSameSession();
       setEditingReportId("");
@@ -861,6 +901,7 @@ export default function App() {
               className={tab === key ? "active" : ""}
               aria-current={tab === key ? "page" : undefined}
               onClick={() => {
+                if (tab !== key && !confirmReportNavigation()) return;
                 clearReportFocus();
                 setTab(key);
               }}
@@ -880,6 +921,7 @@ export default function App() {
           <button
             className="quiet"
             onClick={async () => {
+              if (!confirmReportNavigation()) return;
               const r = await db!.auth.signOut();
               if (r.error) setError(r.error.message);
             }}
@@ -913,7 +955,12 @@ export default function App() {
           <button
             className="quiet"
             disabled={busy}
-            onClick={() => action(async () => {})}
+            onClick={() => {
+              const replacingReport = reportDirty.current;
+              if (!confirmReportNavigation()) return;
+              if (replacingReport) setReportFormVersion((old) => old + 1);
+              void action(async () => {});
+            }}
           >
             更新
           </button>
@@ -961,6 +1008,7 @@ export default function App() {
                 <select
                   value={selected}
                   onChange={(e) => {
+                    if (!confirmReportNavigation()) return;
                     clearReportFocus();
                     setSelected(e.target.value);
                     if (tab === "report") {
@@ -1034,6 +1082,7 @@ export default function App() {
                   <button
                     disabled={busy}
                     onClick={() => {
+                      if (!confirmReportNavigation()) return;
                       setEditingReportId("");
                       setReportFormVersion((old) => old + 1);
                       setReportEditorOpen(true);
@@ -1059,8 +1108,15 @@ export default function App() {
                       (r) => r.report_id === editingReportId,
                     )}
                     busy={busy}
+                    savedExpenses={expenses.filter(
+                      (expense) => expense.report_id === editingReportId,
+                    )}
+                    onChange={() => {
+                      reportDirty.current = true;
+                    }}
                     onSave={saveStructuredReport}
                     onClose={() => {
+                      if (!confirmReportNavigation()) return;
                       setReportEditorOpen(false);
                       setEditingReportId("");
                     }}
