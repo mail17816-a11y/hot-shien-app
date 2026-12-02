@@ -30,6 +30,9 @@ import type {
 } from "./ExpenseCorrectionHistory";
 import UserManagement, { type UserOperation } from "./UserManagement";
 import RequestInbox from "./RequestInbox";
+import type { InboxTarget } from "./feed";
+import WorkSchedule from "./WorkSchedule";
+import { tokyoDate } from "./plannedWork";
 import ExpenseManagement, { type Expense } from "./Expenses";
 import Billing, {
   InvoiceDetails,
@@ -92,6 +95,8 @@ export default function App() {
     InvoiceLineCorrection[]
   >([]);
   const [focusedReportId, setFocusedReportId] = useState("");
+  const [focusedInboxEntry, setFocusedInboxEntry] =
+    useState<InboxTarget | null>(null);
   const lastReportHash = useRef("");
   const [inspectionSubjects, setInspectionSubjects] = useState<
     InspectionSubject[]
@@ -109,6 +114,12 @@ export default function App() {
   const [reportRevisions, setReportRevisions] = useState<ReportRevision[]>([]);
   const [editingReportId, setEditingReportId] = useState("");
   const [reportEditorOpen, setReportEditorOpen] = useState(true);
+  const [reportPreset, setReportPreset] = useState<{
+    kind: string;
+    date: string;
+  } | null>(null);
+  const [workMonth, setWorkMonth] = useState(() => tokyoDate().slice(0, 7));
+  const [workScheduleRefresh, setWorkScheduleRefresh] = useState(0);
   const reportDirty = useRef(false);
   const confirmReportNavigation = useCallback(() => {
     if (!reportDirty.current) return true;
@@ -181,10 +192,13 @@ export default function App() {
       reportDirty.current = false;
       setEditingReportId("");
       setReportEditorOpen(true);
+      setReportPreset(null);
+      setWorkMonth(tokyoDate().slice(0, 7));
       setConfiguringProperty("");
       setExpenseCorrections([]);
       setInvoiceCorrections([]);
       setFocusedReportId("");
+      setFocusedInboxEntry(null);
       lastReportHash.current = "";
       setContracts([]);
       setScheduleMonths([]);
@@ -203,6 +217,7 @@ export default function App() {
   }, []);
   function clearReportFocus() {
     setFocusedReportId("");
+    setFocusedInboxEntry(null);
     if (window.location.hash.startsWith("#report-")) {
       window.history.replaceState(
         null,
@@ -215,6 +230,7 @@ export default function App() {
   function openReport(id: string) {
     const report = reports.find((row) => row.id === id);
     if (!report || !confirmReportNavigation()) return;
+    setFocusedInboxEntry(null);
     setTab("timeline");
     setSelected(report.property_id);
     setFocusedReportId(id);
@@ -242,6 +258,7 @@ export default function App() {
       setTab("timeline");
       setSelected(report.property_id);
       setFocusedReportId(id);
+      setFocusedInboxEntry(null);
       lastReportHash.current = hash;
     }
     followReportLink();
@@ -631,6 +648,21 @@ export default function App() {
     clearReportFocus();
     setSelected(report.property_id);
     setEditingReportId(report.id);
+    setReportPreset(null);
+    setReportEditorOpen(true);
+    setTab("report");
+  }
+  function startScheduledReport(
+    propertyId: string,
+    kind: string,
+    date: string,
+  ) {
+    if (!confirmReportNavigation()) return;
+    clearReportFocus();
+    setSelected(propertyId);
+    setEditingReportId("");
+    setReportPreset({ kind, date });
+    setReportFormVersion((old) => old + 1);
     setReportEditorOpen(true);
     setTab("report");
   }
@@ -883,10 +915,13 @@ export default function App() {
               "requests",
               profile?.role === "customer"
                 ? "追加作業の依頼"
-                : "作業・問い合わせ受付",
+                : "顧客メッセージ管理",
             ],
             ...(profile?.role !== "customer"
-              ? [["report", "作業報告を登録"]]
+              ? [
+                  ["schedule", "今月の作業予定"],
+                  ["report", "作業報告を登録"],
+                ]
               : []),
             ...(profile?.role === "admin"
               ? [
@@ -940,16 +975,18 @@ export default function App() {
                 : tab === "requests"
                   ? profile?.role === "customer"
                     ? "追加作業の依頼"
-                    : "作業・問い合わせ受付"
-                  : tab === "report"
-                    ? "作業報告を登録"
-                    : tab === "properties"
-                      ? "物件管理"
-                      : tab === "expenses"
-                        ? "実費管理"
-                        : tab === "billing"
-                          ? "契約・請求管理"
-                          : "ユーザー管理"}
+                    : "顧客メッセージ管理"
+                  : tab === "schedule"
+                    ? "今月の作業予定"
+                    : tab === "report"
+                      ? "作業報告を登録"
+                      : tab === "properties"
+                        ? "物件管理"
+                        : tab === "expenses"
+                          ? "実費管理"
+                          : tab === "billing"
+                            ? "契約・請求管理"
+                            : "ユーザー管理"}
             </h1>
           </div>
           <button
@@ -959,6 +996,8 @@ export default function App() {
               const replacingReport = reportDirty.current;
               if (!confirmReportNavigation()) return;
               if (replacingReport) setReportFormVersion((old) => old + 1);
+              if (tab === "schedule")
+                setWorkScheduleRefresh((previous) => previous + 1);
               void action(async () => {});
             }}
           >
@@ -1013,6 +1052,7 @@ export default function App() {
                     setSelected(e.target.value);
                     if (tab === "report") {
                       setEditingReportId("");
+                      setReportPreset(null);
                       setReportEditorOpen(true);
                       setReportFormVersion((old) => old + 1);
                     }
@@ -1059,6 +1099,7 @@ export default function App() {
                 expenseCorrections={expenseCorrections}
                 invoiceCorrections={invoiceCorrections}
                 focusedReportId={focusedReportId}
+                focusedInboxEntry={focusedInboxEntry}
                 onOpenReport={openReport}
                 onEditReport={editReport}
                 inspectionSubjects={inspectionSubjects}
@@ -1076,6 +1117,18 @@ export default function App() {
                 onStatus={changeStatus}
               />
             )}
+            {tab === "schedule" && profile.role !== "customer" && (
+              <WorkSchedule
+                month={workMonth}
+                onMonth={setWorkMonth}
+                refresh={workScheduleRefresh}
+                reports={reports}
+                editableBy={profile.role === "admin" ? null : profile.id}
+                busy={busy}
+                onStart={startScheduledReport}
+                onEdit={editReport}
+              />
+            )}
             {tab === "report" && profile.role !== "customer" && (
               <>
                 <div className="user-actions">
@@ -1084,6 +1137,7 @@ export default function App() {
                     onClick={() => {
                       if (!confirmReportNavigation()) return;
                       setEditingReportId("");
+                      setReportPreset(null);
                       setReportFormVersion((old) => old + 1);
                       setReportEditorOpen(true);
                     }}
@@ -1095,6 +1149,8 @@ export default function App() {
                   <ReportEditor
                     key={`${editingReportId || "new"}:${selected}:${reports.find((r) => r.id === editingReportId)?.revision || 0}:${inspectionProfiles.find((p) => p.property_id === selected)?.updated_at || ""}:${reportFormVersion}`}
                     report={reports.find((r) => r.id === editingReportId)}
+                    initialKind={reportPreset?.kind}
+                    initialDate={reportPreset?.date}
                     property={properties.find((p) => p.id === selected)}
                     subjects={inspectionSubjects}
                     items={inspectionItems}
@@ -1165,9 +1221,10 @@ export default function App() {
                 busy={busy}
                 messagesReady={messagesReady}
                 onStatus={changeStatus}
-                onOpen={(propertyId) => {
+                onOpen={(target) => {
                   clearReportFocus();
-                  setSelected(propertyId);
+                  setFocusedInboxEntry(target);
+                  setSelected(target.propertyId);
                   setTab("timeline");
                 }}
               />

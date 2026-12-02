@@ -3,6 +3,11 @@ export type TimelineSource = {
   property_id: string;
   created_at: string;
 };
+export type InboxTarget = {
+  type: "request" | "message";
+  id: string;
+  propertyId: string;
+};
 
 export function buildTimeline<
   R extends TimelineSource,

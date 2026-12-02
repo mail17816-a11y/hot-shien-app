@@ -67,7 +67,7 @@ function Preview() {
   return (
     <main className="content">
       <small>表示確認用のサンプル・実データは保存しません</small>
-      <h1>作業・問い合わせ受付</h1>
+      <h1>顧客メッセージ管理</h1>
       {opened && (
         <p role="status">
           物件{opened.toUpperCase()}のコミュニケーションを開きました。
@@ -88,7 +88,7 @@ function Preview() {
             old.map((row) => (row.id === id ? { ...row, status } : row)),
           )
         }
-        onOpen={setOpened}
+        onOpen={(target) => setOpened(target.propertyId)}
       />
     </main>
   );

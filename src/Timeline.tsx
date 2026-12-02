@@ -1,6 +1,6 @@
 import CustomerReportPhoto from "./CustomerReportPhoto";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { buildTimeline } from "./feed";
+import { buildTimeline, type InboxTarget } from "./feed";
 import {
   InspectionReportDetails,
   ReportRevisionHistory,
@@ -106,6 +106,7 @@ export default function Timeline({
   invoiceCorrections = [],
   authenticatedPhotos = false,
   focusedReportId = "",
+  focusedInboxEntry,
   onOpenReport,
   onEditReport,
   inspectionSubjects = [],
@@ -130,6 +131,7 @@ export default function Timeline({
   invoiceCorrections?: InvoiceLineCorrection[];
   authenticatedPhotos?: boolean;
   focusedReportId?: string;
+  focusedInboxEntry?: InboxTarget | null;
   onOpenReport?: (id: string) => void;
   onEditReport?: (report: Report) => void;
   inspectionSubjects?: InspectionSubject[];
@@ -230,22 +232,31 @@ export default function Timeline({
   const effectiveKind =
     !messagesReady && profile.role === "customer" ? "作業依頼" : postKind;
   const bottom = useRef<HTMLDivElement>(null);
+  const targetType = focusedInboxEntry?.type ?? "report";
+  const targetId = focusedInboxEntry?.id ?? focusedReportId;
   useEffect(() => {
-    if (!focusedReportId) bottom.current?.scrollIntoView({ block: "end" });
-  }, [selected, entries.length, focusedReportId]);
+    if (!targetId) bottom.current?.scrollIntoView({ block: "end" });
+  }, [selected, entries.length, targetId]);
   useEffect(() => {
-    if (!focusedReportId) return;
-    openReportTopic(focusedReportId);
+    if (!targetId) return;
+    setCollapsedTopics((previous) => {
+      const key = `${targetType}:${targetId}`;
+      if (!previous.has(key)) return previous;
+      const next = new Set(previous);
+      next.delete(key);
+      return next;
+    });
     setVisibleTypes((previous) =>
-      previous.report ? previous : { ...previous, report: true },
+      previous[targetType] ? previous : { ...previous, [targetType]: true },
     );
     const frame = requestAnimationFrame(() => {
-      document
-        .getElementById(`report-${focusedReportId}`)
-        ?.scrollIntoView({ block: "start" });
+      const target = document.getElementById(`${targetType}-${targetId}`);
+      target?.scrollIntoView({ block: "start" });
+      if (targetType !== "report")
+        target?.querySelector("summary")?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [focusedReportId, selected]);
+  }, [targetType, targetId, selected]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -331,7 +342,7 @@ export default function Timeline({
             <article
               className={`chat-entry ${own ? "own" : ""}`}
               key={`${entry.type}:${r.id}`}
-              id={entry.type === "report" ? `report-${r.id}` : undefined}
+              id={`${entry.type}-${r.id}`}
             >
               <div className="chat-sender">
                 {own

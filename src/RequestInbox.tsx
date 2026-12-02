@@ -1,4 +1,5 @@
-import { buildInbox } from "./feed";
+import { useState } from "react";
+import { buildInbox, type InboxTarget } from "./feed";
 import type { Profile, Property, WorkRequest, Message } from "./Timeline";
 
 export default function RequestInbox({
@@ -18,9 +19,18 @@ export default function RequestInbox({
   busy: boolean;
   messagesReady: boolean;
   onStatus: (id: string, status: string) => Promise<void>;
-  onOpen: (propertyId: string) => void;
+  onOpen: (target: InboxTarget) => void;
 }) {
-  const entries = buildInbox(requests, messages);
+  const [propertyId, setPropertyId] = useState("");
+  const [category, setCategory] = useState("");
+  const entries = buildInbox(requests, messages).filter(
+    (entry) =>
+      (!propertyId || entry.data.property_id === propertyId) &&
+      (!category ||
+        (entry.type === "request"
+          ? category === "request"
+          : entry.data.kind === category)),
+  );
   const formatDate = (date: string) =>
     new Intl.DateTimeFormat("ja-JP", {
       timeZone: "Asia/Tokyo",
@@ -31,12 +41,40 @@ export default function RequestInbox({
     <section className="reception">
       <div className="section-title">
         <div>
-          <h2>顧客からの受付一覧</h2>
+          <h2>顧客からの連絡一覧</h2>
           <small>
             全物件の作業依頼・お問い合わせ・メッセージを新しい順に表示します。
           </small>
         </div>
         <span>{entries.length}件</span>
+      </div>
+      <div className="row">
+        <label>
+          物件で絞り込む
+          <select
+            value={propertyId}
+            onChange={(event) => setPropertyId(event.target.value)}
+          >
+            <option value="">すべての物件</option>
+            {properties.map((property) => (
+              <option value={property.id} key={property.id}>
+                {property.property_number}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          種類で絞り込む
+          <select
+            value={category}
+            onChange={(event) => setCategory(event.target.value)}
+          >
+            <option value="">すべての種類</option>
+            <option value="request">作業依頼</option>
+            <option value="お問い合わせ">お問い合わせ</option>
+            <option value="その他メッセージ">その他メッセージ</option>
+          </select>
+        </label>
       </div>
       {!messagesReady && (
         <p className="muted">
@@ -44,14 +82,16 @@ export default function RequestInbox({
         </p>
       )}
       {!entries.length ? (
-        <div className="empty">
-          顧客からの作業依頼・お問い合わせ・メッセージはありません。
+        <div className="empty" role="status">
+          {propertyId || category
+            ? "条件に一致する連絡はありません。"
+            : "顧客からの作業依頼・お問い合わせ・メッセージはありません。"}
         </div>
       ) : (
         <div className="inbox-scroll">
           <table className="inbox-table">
             <caption className="sr-only">
-              全物件の顧客からの作業・問い合わせ受付
+              顧客からの作業依頼・お問い合わせ・メッセージ
             </caption>
             <thead>
               <tr>
@@ -119,8 +159,14 @@ export default function RequestInbox({
                     <td>
                       <button
                         className="quiet"
-                        onClick={() => onOpen(row.property_id)}
-                        aria-label={`${customerName}・${property?.property_number || "物件"}のコミュニケーションを開く`}
+                        onClick={() =>
+                          onOpen({
+                            type: entry.type,
+                            id: row.id,
+                            propertyId: row.property_id,
+                          })
+                        }
+                        aria-label={`${property?.property_number || "物件"}・${row.kind}・${formatDate(row.created_at)}の投稿を開く`}
                       >
                         開く
                       </button>
