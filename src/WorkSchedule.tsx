@@ -87,7 +87,7 @@ export default function WorkSchedule({
         />
       </label>
       <p className="muted">
-        契約・請求管理で登録した月別の提供予定を表示します。
+        「契約・顧客別請求」で登録した月別の提供予定を表示します。
       </p>
       {!month ? (
         <p role="status">対象月を選んでください。</p>

@@ -123,6 +123,7 @@ const rpc = {
   preview_monthly_billing: ["p_month"],
   create_monthly_billing_drafts: ["p_month", "p_customers"],
   export_monthly_billing: ["p_month"],
+  publish_monthly_billing: ["p_month", "p_invoice_ids"],
 };
 const server = http.createServer(async (req, res) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -193,7 +194,9 @@ const server = http.createServer(async (req, res) => {
         if (!rpc[name]) throw new Error("unknown RPC");
         const data = JSON.parse(body);
         const values = rpc[name].map((key) =>
-          typeof data[key] === "object" ? JSON.stringify(data[key]) : data[key],
+          key !== "p_invoice_ids" && typeof data[key] === "object"
+            ? JSON.stringify(data[key])
+            : data[key],
         );
         const result = await db.query(
           `select public.${name}(${values.map((_, i) => `$${i + 1}`).join(",")}) result`,

@@ -515,6 +515,58 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           line.billing_invoices.period === month,
       ),
     );
+    const otherDecember = results[2].invoice_id;
+    const bulkPublish = (user, ids, period = month) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query(
+              "select public.publish_monthly_billing($1,$2) as count",
+              [period, ids],
+            )
+          ).rows[0].count,
+      );
+    await assert.rejects(bulkPublish(worker, [december]), /管理者権限/);
+    await assert.rejects(bulkPublish(customer, [december]), /管理者権限/);
+    await assert.rejects(bulkPublish(admin, []), /公開対象の請求/);
+    await assert.rejects(
+      bulkPublish(admin, [december, december]),
+      /公開対象の請求/,
+    );
+    await assert.rejects(
+      bulkPublish(admin, [december, id(99)]),
+      /状態が変わりました/,
+    );
+    await assert.rejects(
+      bulkPublish(admin, [december], "2026-11-01"),
+      /状態が変わりました/,
+    );
+    assert.ok(
+      (await bulkExport(admin)).every(
+        (line) => line.billing_invoices.status === "draft",
+      ),
+    );
+    assert.equal(await bulkPublish(admin, [december, otherDecember]), 2);
+    assert.ok(
+      (await bulkExport(admin)).every(
+        (line) => line.billing_invoices.status === "published",
+      ),
+    );
+    await assert.rejects(bulkPublish(admin, [december]), /状態が変わりました/);
+    assert.deepEqual(await lines(december), savedDecember);
+    const customerDecember = await as(
+      customer,
+      async () =>
+        (
+          await db.query(
+            "select id from public.billing_invoices where period=$1",
+            [month],
+          )
+        ).rows,
+    );
+    assert.deepEqual(customerDecember, [{ id: december }]);
+
     await db.query("update public.properties set customer_id=$1 where id=$2", [
       other,
       property,
