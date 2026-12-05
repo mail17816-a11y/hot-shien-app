@@ -3,10 +3,10 @@ import { useState } from "react";
 import Billing, {
   type Invoice,
   type Contract,
-  type ServiceRate,
   type ServiceScheduleMonth,
 } from "../src/Billing";
 import Timeline from "../src/Timeline";
+import ServiceRates, { type ServiceRate } from "../src/ServiceRates";
 import "../src/style.css";
 const customer = {
   id: "sample-customer",
@@ -86,6 +86,7 @@ function Preview() {
       <p>サンプル画面：Supabaseには接続せず、実データを保存しません。</p>
       <div className="user-actions">
         <button onClick={() => setMode("admin")}>管理者の確認画面</button>
+        <button onClick={() => setMode("rates")}>共通料金表</button>
         <button onClick={() => setMode("customer")}>顧客の確認画面</button>
       </div>
       <p role="status">{message}</p>
@@ -95,7 +96,6 @@ function Preview() {
           properties={properties}
           contracts={contracts}
           scheduleMonths={scheduleMonths}
-          rates={rates}
           invoices={invoices}
           lines={lines}
           expenses={[]}
@@ -173,16 +173,21 @@ function Preview() {
                 })),
               ]);
             }
-            if (action === "rate") {
-              const id = `${data.service_code}/${data.effective_from}`;
-              setRates([
-                { ...data, id } as ServiceRate,
-                ...rates.filter(
-                  (rate) =>
-                    `${rate.service_code}/${rate.effective_from}` !== id,
-                ),
-              ]);
-            }
+            return true;
+          }}
+        />
+      ) : mode === "rates" ? (
+        <ServiceRates
+          rates={rates}
+          busy={false}
+          onAction={async (action, data) => {
+            setMessage(action + "の入力を受け取りました");
+            const id =
+              String(data.service_code) + "/" + String(data.effective_from);
+            setRates([
+              { ...data, id } as ServiceRate,
+              ...rates.filter((rate) => rate.id !== id),
+            ]);
             return true;
           }}
         />
