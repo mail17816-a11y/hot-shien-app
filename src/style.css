@@ -1068,3 +1068,37 @@ fieldset {
   display: inline-block;
   min-height: 3rem;
 }
+
+.month-billing-setup > label {
+  max-width: 220px;
+}
+.month-billing-review > .checkbox-label {
+  margin-bottom: 12px;
+}
+.month-billing-review > .user-actions,
+.month-billing-review > small {
+  margin-top: 12px;
+}
+.inbox-table.month-invoice-table {
+  min-width: 530px;
+}
+.month-invoice-table > tbody > tr > td {
+  min-width: 0;
+  width: auto;
+  white-space: nowrap;
+}
+.month-invoice-table > tbody > tr > th {
+  background: transparent;
+  color: inherit;
+  border-top: 1px solid #e5eae2;
+}
+.month-invoice-table input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+}
+.month-invoice-table > tbody > tr > td[colspan] {
+  white-space: normal;
+}
+.billing-section-switch {
+  margin-bottom: 20px;
+}

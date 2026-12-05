@@ -189,6 +189,9 @@ export default function Billing({
   busy,
   onAction,
   onExport,
+  section,
+  onSection,
+  initialPeriod,
 }: {
   users: Profile[];
   properties: Property[];
@@ -205,6 +208,9 @@ export default function Billing({
   busy: boolean;
   onAction: BillingAction;
   onExport?: (invoice: Invoice) => Promise<void>;
+  section?: "contract" | "invoices";
+  onSection?: (section: "contract" | "invoices") => void;
+  initialPeriod?: string;
 }) {
   const [editing, setEditing] = useState<Contract | null>(null);
   const [version, setVersion] = useState(0);
@@ -213,6 +219,7 @@ export default function Billing({
     .slice(0, 7);
   const [year, setYear] = useState(Number(today.slice(0, 4)));
   const [period, setPeriod] = useState(() => {
+    if (initialPeriod) return initialPeriod;
     const [currentYear, month] = today.split("-").map(Number);
     return new Date(Date.UTC(currentYear, month - 2, 1))
       .toISOString()
@@ -232,6 +239,10 @@ export default function Billing({
   const ownInvoices = invoices.filter(
     (invoice) => invoice.customer_id === customerId,
   );
+  const orderedInvoices = [
+    ...ownInvoices.filter((invoice) => invoice.period.slice(0, 7) === period),
+    ...ownInvoices.filter((invoice) => invoice.period.slice(0, 7) !== period),
+  ];
   const draft = ownInvoices.find(
     (invoice) =>
       invoice.period.slice(0, 7) === period && invoice.status === "draft",
@@ -323,7 +334,31 @@ export default function Billing({
   }
   return (
     <section>
-      <details className="panel">
+      {onSection && (
+        <div
+          className="user-actions billing-section-switch"
+          role="group"
+          aria-label="顧客別管理の表示"
+        >
+          <button
+            type="button"
+            className={section === "contract" ? "" : "quiet"}
+            aria-pressed={section === "contract"}
+            onClick={() => onSection("contract")}
+          >
+            契約・提供予定
+          </button>
+          <button
+            type="button"
+            className={section === "invoices" ? "" : "quiet"}
+            aria-pressed={section === "invoices"}
+            onClick={() => onSection("invoices")}
+          >
+            顧客別請求
+          </button>
+        </div>
+      )}
+      <details className="panel" hidden={section === "invoices"}>
         <summary>共通料金表</summary>
         <form onSubmit={saveRate}>
           <fieldset disabled={busy}>
@@ -388,7 +423,8 @@ export default function Billing({
           {users
             .filter(
               (user) =>
-                user.role === "customer" && user.active && !user.deleted_at,
+                user.role === "customer" &&
+                ((user.active && !user.deleted_at) || user.id === customerId),
             )
             .map((user) => (
               <option key={user.id} value={user.id}>
@@ -398,10 +434,10 @@ export default function Billing({
         </select>
       </label>
       {!customerId ? (
-        <p className="empty">顧客を選ぶと契約と請求情報を管理できます。</p>
+        <p className="empty">顧客番号を選択してください。</p>
       ) : (
         <>
-          <section className="panel">
+          <section className="panel" hidden={section === "invoices"}>
             <h2>契約・サービス提供予定</h2>
             <label>
               予定の対象年
@@ -551,7 +587,7 @@ export default function Billing({
             </div>
             {!ownContracts.length && <p>契約項目は未登録です。</p>}
           </section>
-          <section className="panel">
+          <section className="panel" hidden={section === "contract"}>
             <h2>請求情報を作成</h2>
             <label>
               対象月
@@ -633,12 +669,12 @@ export default function Billing({
               実費は作成後・公開後も訂正でき、関連する請求情報へ反映されます。請求から実費を外す場合や契約を変更した場合は、下書きを再作成してください。
             </small>
           </section>
-          <section>
+          <section hidden={section === "contract"}>
             <h2>請求情報一覧</h2>
             {!ownInvoices.length && (
               <p className="empty">請求情報はまだありません。</p>
             )}
-            {ownInvoices.map((invoice) => (
+            {orderedInvoices.map((invoice) => (
               <article className="panel" key={invoice.id}>
                 <span className="tag">
                   {invoice.status === "draft"

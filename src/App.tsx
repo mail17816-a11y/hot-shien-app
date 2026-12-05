@@ -42,6 +42,7 @@ import Billing, {
   type ServiceRate,
   type ServiceScheduleMonth,
 } from "./Billing";
+import InvoiceMonthReview from "./InvoiceMonthReview";
 import BulkBilling, {
   type BulkBillingRequest,
   type BulkBillingResult,
@@ -176,6 +177,15 @@ export default function App() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [invoiceLines, setInvoiceLines] = useState<InvoiceLine[]>([]);
   const [billingCustomer, setBillingCustomer] = useState("");
+  const [monthlyWorking, setMonthlyWorking] = useState(false);
+  const [billingMonth, setBillingMonth] = useState(() =>
+    tokyoDate().slice(0, 7),
+  );
+  const [billingSection, setBillingSection] = useState<"contract" | "invoices">(
+    "contract",
+  );
+  const [individualBillingMonth, setIndividualBillingMonth] =
+    useState<string>();
   const [reportFormVersion, setReportFormVersion] = useState(0);
   const [selected, setSelected] = useState(""),
     [propertySearch, setPropertySearch] = useState(""),
@@ -570,6 +580,19 @@ export default function App() {
     } finally {
       if (version === generation.current) setBusy(false);
     }
+  }
+  async function publishMonthlyBilling(month: string, invoiceIds: string[]) {
+    const version = generation.current;
+    const { error } = await db!.rpc("publish_monthly_billing", {
+      p_month: month + "-01",
+      p_invoice_ids: invoiceIds,
+    });
+    if (version !== generation.current) return;
+    await load().catch(() => {
+      if (version === generation.current)
+        setError("請求一覧を更新して最新の状態を確認してください。");
+    });
+    if (error) throw new Error(errorText(error));
   }
   async function exportMonthlyBilling(month: string) {
     const version = generation.current;
@@ -1010,13 +1033,15 @@ export default function App() {
                   ["properties", "物件管理"],
                   ["users", "ユーザー管理"],
                   ["expenses", "実費管理"],
-                  ["billing", "契約・請求管理"],
+                  ["monthly-billing", "月次請求"],
+                  ["billing", "契約・顧客別請求"],
                 ]
               : []),
           ].map(([key, label]) => (
             <button
               className={tab === key ? "active" : ""}
               aria-current={tab === key ? "page" : undefined}
+              disabled={tab === "monthly-billing" && monthlyWorking}
               onClick={() => {
                 if (tab !== key && !confirmReportNavigation()) return;
                 clearReportFocus();
@@ -1067,13 +1092,15 @@ export default function App() {
                         : tab === "expenses"
                           ? "実費管理"
                           : tab === "billing"
-                            ? "契約・請求管理"
-                            : "ユーザー管理"}
+                            ? "契約・顧客別請求"
+                            : tab === "monthly-billing"
+                              ? "月次請求"
+                              : "ユーザー管理"}
             </h1>
           </div>
           <button
             className="quiet"
-            disabled={busy}
+            disabled={busy || monthlyWorking}
             onClick={() => {
               const replacingReport = reportDirty.current;
               if (!confirmReportNavigation()) return;
@@ -1507,40 +1534,67 @@ export default function App() {
                 }
               />
             )}
-            {tab === "billing" && profile.role === "admin" && (
+            {tab === "monthly-billing" && profile.role === "admin" && (
               <>
                 <BulkBilling
-                  busy={busy}
+                  month={billingMonth}
+                  onMonth={setBillingMonth}
+                  busy={busy || monthlyWorking}
+                  onWorking={setMonthlyWorking}
                   onPreview={previewMonthlyBilling}
                   onCreate={createMonthlyDrafts}
-                  onExport={exportMonthlyBilling}
                 />
-                <Billing
-                  users={people}
-                  properties={properties}
-                  contracts={contracts}
-                  scheduleMonths={scheduleMonths}
-                  rates={serviceRates}
-                  invoices={invoices}
-                  lines={invoiceLines}
-                  invoiceCorrections={invoiceCorrections}
-                  expenses={expenses}
-                  reports={reports}
-                  customerId={billingCustomer}
-                  onCustomer={setBillingCustomer}
-                  busy={busy}
-                  onExport={exportBillingCsv}
-                  onAction={(kind, data) =>
-                    action(async () => {
-                      const result = await db!.rpc("billing_action", {
-                        p_action: kind,
-                        p_data: data,
-                      });
-                      if (result.error) throw result.error;
-                    })
-                  }
-                />
+                {billingMonth && (
+                  <InvoiceMonthReview
+                    key={billingMonth}
+                    month={billingMonth}
+                    users={people}
+                    invoices={invoices}
+                    lines={invoiceLines}
+                    corrections={invoiceCorrections}
+                    disabled={busy || monthlyWorking}
+                    onWorking={setMonthlyWorking}
+                    onExport={exportMonthlyBilling}
+                    onPublish={publishMonthlyBilling}
+                    onCustomer={(id) => {
+                      setBillingCustomer(id);
+                      setIndividualBillingMonth(billingMonth);
+                      setBillingSection("invoices");
+                      setTab("billing");
+                    }}
+                  />
+                )}
               </>
+            )}
+            {tab === "billing" && profile.role === "admin" && (
+              <Billing
+                initialPeriod={individualBillingMonth}
+                section={billingSection}
+                onSection={setBillingSection}
+                users={people}
+                properties={properties}
+                contracts={contracts}
+                scheduleMonths={scheduleMonths}
+                rates={serviceRates}
+                invoices={invoices}
+                lines={invoiceLines}
+                invoiceCorrections={invoiceCorrections}
+                expenses={expenses}
+                reports={reports}
+                customerId={billingCustomer}
+                onCustomer={setBillingCustomer}
+                busy={busy}
+                onExport={exportBillingCsv}
+                onAction={(kind, data) =>
+                  action(async () => {
+                    const result = await db!.rpc("billing_action", {
+                      p_action: kind,
+                      p_data: data,
+                    });
+                    if (result.error) throw result.error;
+                  })
+                }
+              />
             )}
             {tab === "users" && profile.role === "admin" && (
               <section className="panel">
@@ -1553,6 +1607,8 @@ export default function App() {
                   onSuggest={() => suggestIdentifier("user")}
                   onContracts={(id) => {
                     setBillingCustomer(id);
+                    setIndividualBillingMonth(undefined);
+                    setBillingSection("contract");
                     setTab("billing");
                   }}
                 />

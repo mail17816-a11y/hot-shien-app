@@ -1,5 +1,4 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { tokyoDate } from "./plannedWork";
 
 type ExpenseSnapshot = {
   id: string;
@@ -32,20 +31,23 @@ const excludedReasons = {
 };
 
 export default function BulkBilling({
+  month,
+  onMonth,
   busy,
+  onWorking,
   onPreview,
   onCreate,
-  onExport,
 }: {
+  month: string;
+  onMonth: (month: string) => void;
   busy: boolean;
+  onWorking: (working: boolean) => void;
   onPreview: (month: string) => Promise<Candidate[]>;
   onCreate: (
     month: string,
     customers: BulkBillingRequest[],
   ) => Promise<BulkBillingResult[]>;
-  onExport: (month: string) => Promise<void>;
 }) {
-  const [month, setMonth] = useState(() => tokyoDate().slice(0, 7));
   const [preview, setPreview] = useState<Candidate[] | null>(null);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [working, setWorking] = useState(false);
@@ -84,12 +86,14 @@ export default function BulkBilling({
   async function run(task: () => Promise<void>) {
     setError("");
     setWorking(true);
+    onWorking(true);
     try {
       await task();
     } catch (error) {
       setError(error instanceof Error ? error.message : "処理に失敗しました。");
     } finally {
       setWorking(false);
+      onWorking(false);
     }
   }
 
@@ -124,16 +128,16 @@ export default function BulkBilling({
   }
 
   return (
-    <section className="panel">
-      <h2>月別の請求一括処理</h2>
+    <section className="panel month-billing-setup">
+      <h2>下書きの一括作成</h2>
       <label>
-        一括処理の対象月
+        対象月
         <input
           type="month"
           value={month}
           disabled={disabled}
           onChange={(event) => {
-            setMonth(event.target.value);
+            onMonth(event.target.value);
             setError("");
             setResults(null);
           }}
@@ -152,14 +156,6 @@ export default function BulkBilling({
           }
         >
           下書きを一括作成
-        </button>
-        <button
-          type="button"
-          className="quiet"
-          disabled={disabled || !month}
-          onClick={() => void run(() => onExport(month))}
-        >
-          対象月のCSVを一括出力
         </button>
       </div>
       {working && !preview && <p role="status">処理中です…</p>}
@@ -181,7 +177,7 @@ export default function BulkBilling({
             }
             件
           </p>
-          <details open>
+          <details>
             <summary>顧客ごとの処理結果</summary>
             <ul>
               {results.map((row) => (
