@@ -39,10 +39,10 @@ import Billing, {
   type Contract,
   type Invoice,
   type InvoiceLine,
-  type ServiceRate,
   type ServiceScheduleMonth,
 } from "./Billing";
 import InvoiceMonthReview from "./InvoiceMonthReview";
+import ServiceRates, { type ServiceRate } from "./ServiceRates";
 import BulkBilling, {
   type BulkBillingRequest,
   type BulkBillingResult,
@@ -499,6 +499,15 @@ export default function App() {
     } finally {
       if (operationGeneration === generation.current) setBusy(false);
     }
+  }
+  function saveBilling(kind: string, data: Record<string, unknown>) {
+    return action(async () => {
+      const result = await db!.rpc("billing_action", {
+        p_action: kind,
+        p_data: data,
+      });
+      if (result.error) throw result.error;
+    });
   }
   async function exportBillingCsv(invoice: Invoice) {
     const operationGeneration = generation.current;
@@ -1035,6 +1044,7 @@ export default function App() {
                   ["expenses", "実費管理"],
                   ["monthly-billing", "月次請求"],
                   ["billing", "契約・顧客別請求"],
+                  ["service-rates", "共通料金表"],
                 ]
               : []),
           ].map(([key, label]) => (
@@ -1095,7 +1105,9 @@ export default function App() {
                             ? "契約・顧客別請求"
                             : tab === "monthly-billing"
                               ? "月次請求"
-                              : "ユーザー管理"}
+                              : tab === "service-rates"
+                                ? "共通料金表"
+                                : "ユーザー管理"}
             </h1>
           </div>
           <button
@@ -1566,6 +1578,13 @@ export default function App() {
                 )}
               </>
             )}
+            {tab === "service-rates" && profile.role === "admin" && (
+              <ServiceRates
+                rates={serviceRates}
+                busy={busy}
+                onAction={saveBilling}
+              />
+            )}
             {tab === "billing" && profile.role === "admin" && (
               <Billing
                 initialPeriod={individualBillingMonth}
@@ -1575,7 +1594,6 @@ export default function App() {
                 properties={properties}
                 contracts={contracts}
                 scheduleMonths={scheduleMonths}
-                rates={serviceRates}
                 invoices={invoices}
                 lines={invoiceLines}
                 invoiceCorrections={invoiceCorrections}
@@ -1585,15 +1603,7 @@ export default function App() {
                 onCustomer={setBillingCustomer}
                 busy={busy}
                 onExport={exportBillingCsv}
-                onAction={(kind, data) =>
-                  action(async () => {
-                    const result = await db!.rpc("billing_action", {
-                      p_action: kind,
-                      p_data: data,
-                    });
-                    if (result.error) throw result.error;
-                  })
-                }
+                onAction={saveBilling}
               />
             )}
             {tab === "users" && profile.role === "admin" && (

@@ -181,6 +181,8 @@ aside > .eyebrow {
 }
 nav {
   margin-top: 55px;
+  min-height: 0;
+  overflow-y: auto;
 }
 nav button {
   display: block;
@@ -197,6 +199,7 @@ nav button.active {
   color: #275d50;
 }
 .account {
+  flex-shrink: 0;
   margin-top: auto;
   font-size: 13px;
 }
@@ -401,6 +404,7 @@ footer {
     width: 100%;
     min-width: 0;
     overflow-x: auto;
+    overflow-y: hidden;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
     margin-top: 15px;

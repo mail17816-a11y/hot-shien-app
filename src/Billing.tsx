@@ -5,19 +5,8 @@ import ExpenseCorrectionHistory, {
 } from "./ExpenseCorrectionHistory";
 import type { Profile, Property, Report } from "./Timeline";
 import type { Expense } from "./Expenses";
+import { currentServices, services, type ServiceCode } from "./billingServices";
 
-const services = {
-  system: { label: "システム利用料", reportKind: null },
-  patrol: { label: "巡回点検", reportKind: "定期巡回" },
-  light_work: { label: "除草・清掃等", reportKind: "除草・清掃等" },
-  mail_photo: { label: "郵便物画像報告", reportKind: "郵便物画像報告" },
-  mail_forward: { label: "郵便物転送", reportKind: "郵便物転送" },
-  mail: { label: "郵便物対応（旧区分）", reportKind: "郵便物対応" },
-} as const;
-type ServiceCode = keyof typeof services;
-const currentServices = Object.entries(services).filter(
-  ([code]) => code !== "mail",
-);
 const monthsOfYear = Array.from({ length: 12 }, (_, index) => index + 1);
 
 export type Contract = {
@@ -32,12 +21,6 @@ export type ServiceScheduleMonth = {
   contract_id: string;
   period: string;
   planned: boolean;
-};
-export type ServiceRate = {
-  id: string;
-  service_code: ServiceCode;
-  effective_from: string;
-  amount_yen: number;
 };
 export type Invoice = {
   id: string;
@@ -178,7 +161,6 @@ export default function Billing({
   properties,
   contracts,
   scheduleMonths,
-  rates,
   invoices,
   lines,
   expenses,
@@ -197,7 +179,6 @@ export default function Billing({
   properties: Property[];
   contracts: Contract[];
   scheduleMonths: ServiceScheduleMonth[];
-  rates: ServiceRate[];
   invoices: Invoice[];
   lines: InvoiceLine[];
   expenses: Expense[];
@@ -319,19 +300,6 @@ export default function Billing({
     }
   }
 
-  async function saveRate(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const data = new FormData(form);
-    if (
-      await onAction("rate", {
-        service_code: data.get("service_code"),
-        effective_from: `${data.get("effective_from")}-01`,
-        amount_yen: Number(data.get("amount_yen")),
-      })
-    )
-      form.reset();
-  }
   return (
     <section>
       {onSection && (
@@ -358,54 +326,6 @@ export default function Billing({
           </button>
         </div>
       )}
-      <details className="panel" hidden={section === "invoices"}>
-        <summary>共通料金表</summary>
-        <form onSubmit={saveRate}>
-          <fieldset disabled={busy}>
-            <div className="row">
-              <label>
-                サービス
-                <select name="service_code">
-                  {currentServices.map(([code, service]) => (
-                    <option key={code} value={code}>
-                      {service.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                適用開始月
-                <input
-                  type="month"
-                  name="effective_from"
-                  defaultValue={period}
-                  required
-                />
-              </label>
-              <label>
-                金額（円）
-                <input
-                  type="number"
-                  name="amount_yen"
-                  min="0"
-                  max="999999999"
-                  step="1"
-                  required
-                />
-              </label>
-            </div>
-            <button>共通料金を保存</button>
-          </fieldset>
-        </form>
-        <ul>
-          {rates.map((rate) => (
-            <li key={rate.id}>
-              {services[rate.service_code].label} ·{" "}
-              {rate.effective_from.slice(0, 7)}分から · {yen(rate.amount_yen)}
-            </li>
-          ))}
-        </ul>
-      </details>
       <label>
         契約者の顧客番号
         <select
