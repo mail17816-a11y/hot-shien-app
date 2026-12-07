@@ -13,22 +13,10 @@ export type InspectionItem = {
   result_kind: "yesno" | "severity" | "mail";
   sort_order: number;
 };
-export type InspectionProfile = {
-  property_id: string;
-  template_version: number;
-  updated_at: string;
-};
-export type InspectionTarget = {
-  property_id?: string;
-  subject_id: string;
-  availability: "present" | "absent" | "unknown";
-  inspect: boolean;
-  reason: string;
-};
 export type InspectionResult = {
   report_id?: string;
   item_id: string;
-  status: "unconfirmed" | "checked" | "not_performed";
+  status: "unconfirmed" | "checked" | "not_performed" | "not_applicable";
   result: string | null;
   reason: string;
   memo: string;
@@ -89,6 +77,7 @@ export function resultLabel(value: unknown): string {
     unconfirmed: "未確認",
     checked: "実施済み",
     not_performed: "未実施",
+    not_applicable: "点検対象外",
     completed: "実施済み",
     draft: "下書き",
     published: "公開済み",
@@ -99,22 +88,4 @@ export function resultLabel(value: unknown): string {
     ),
   };
   return labels[String(value)] || String(value);
-}
-export function targetItems(
-  items: InspectionItem[],
-  subjects: InspectionSubject[],
-  targets: InspectionTarget[],
-  version: number,
-) {
-  const ids = new Set(
-    subjects
-      .filter(
-        (s) =>
-          s.template_version === version &&
-          (!s.configurable ||
-            targets.some((t) => t.subject_id === s.id && t.inspect)),
-      )
-      .map((s) => s.id),
-  );
-  return items.filter((i) => ids.has(i.subject_id));
 }
