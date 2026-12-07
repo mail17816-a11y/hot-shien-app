@@ -607,6 +607,137 @@ test("物件点検対象・下書き公開・未実施・報告訂正・写真�
       as(worker, () => save({ ...skipped, id: id(32) })),
       /編集権限/,
     );
+
+    for (const migration of [
+      "20261202055800_report_work_units.sql",
+      "20261207031826_inspection_not_applicable.sql",
+    ]) {
+      await db.exec(
+        await readFile(
+          new URL("../supabase/migrations/" + migration, import.meta.url),
+          "utf8",
+        ),
+      );
+    }
+    const snapshot = (
+      await db.query(
+        "select item_id,status,result,reason,memo from public.report_inspection_results where report_id=$1 order by item_id",
+        [draft.id],
+      )
+    ).rows;
+    const historical = (
+      await db.query("select * from public.reports where id=$1", [draft.id])
+    ).rows[0];
+    await as(admin, () =>
+      save({
+        ...historical,
+        results: snapshot,
+        reason: "項目構成を維持して訂正",
+        body: "過去の点検結果を保持",
+      }),
+    );
+    assert.deepEqual(
+      (
+        await db.query(
+          "select item_id,status,result,reason,memo from public.report_inspection_results where report_id=$1 order by item_id",
+          [draft.id],
+        )
+      ).rows,
+      snapshot,
+    );
+
+    const full = (
+      await db.query(
+        "select id,result_kind from public.inspection_items order by id",
+      )
+    ).rows;
+    const current = {
+      ...ready,
+      id: id(70),
+      property_id: second,
+      photo_paths: [],
+      results: full.map(({ id: item_id, result_kind }, index) => ({
+        item_id,
+        status:
+          index === 0
+            ? "not_applicable"
+            : index === 1
+              ? "not_performed"
+              : "checked",
+        result: index < 2 ? null : result_kind === "yesno" ? "absent" : "none",
+        reason: index === 1 ? "安全上の理由" : "",
+        memo: "",
+      })),
+    };
+    assert.equal(
+      (
+        await db.query(
+          "select count(*)::int n from public.property_inspection_profiles where property_id=$1",
+          [second],
+        )
+      ).rows[0].n,
+      0,
+    );
+    await assert.rejects(
+      as(admin, () => save({ ...current, results: current.results.slice(1) })),
+      /チェックリスト/,
+    );
+    const withStatus = (index, patch) =>
+      current.results.map((row, i) =>
+        i === index ? { ...row, ...patch } : row,
+      );
+    await assert.rejects(
+      as(admin, () =>
+        save({ ...current, results: withStatus(1, { reason: "" }) }),
+      ),
+      /項目の未実施理由/,
+    );
+    await assert.rejects(
+      as(admin, () =>
+        save({ ...current, results: withStatus(0, { result: "none" }) }),
+      ),
+      /実施済み以外/,
+    );
+    await assert.rejects(
+      as(admin, () =>
+        save({ ...current, results: withStatus(0, { status: "unconfirmed" }) }),
+      ),
+      /未確認/,
+    );
+    const saved = await as(admin, () => save(current));
+    assert.equal(saved.inspection_version, 1);
+    assert.deepEqual(
+      (
+        await as(customer, () =>
+          db.query(
+            "select status,result,reason from public.report_inspection_results where report_id=$1 and item_id=any($2::text[]) order by item_id",
+            [current.id, full.slice(0, 2).map((row) => row.id)],
+          ),
+        )
+      ).rows,
+      [
+        { status: "not_applicable", result: null, reason: "" },
+        { status: "not_performed", result: null, reason: "安全上の理由" },
+      ],
+    );
+    const allSkipped = {
+      ...current,
+      id: id(71),
+      work_status: "not_performed",
+      not_performed_reason: "悪天候",
+      started_at: null,
+      finished_at: null,
+      results: current.results.map((row) => ({
+        ...row,
+        status: row.status === "not_applicable" ? row.status : "not_performed",
+        result: null,
+        reason: "",
+      })),
+    };
+    assert.equal(
+      (await as(admin, () => save(allSkipped))).work_status,
+      "not_performed",
+    );
   } finally {
     await db.close();
   }

@@ -14,12 +14,9 @@ import PropertyRegistration from "./PropertyRegistration";
 import PropertyCsvImport from "./PropertyCsvImport";
 import type { PropertyCsvResult, PropertyCsvRow } from "./propertyCsv";
 import type { RegistrationResult } from "./IdentifierField";
-import PropertyInspectionSettings from "./PropertyInspectionSettings";
 import type {
   InspectionSubject,
   InspectionItem,
-  InspectionProfile,
-  InspectionTarget,
   InspectionResult,
   ReportRevision,
   ReportSave,
@@ -129,12 +126,6 @@ export default function App() {
     InspectionSubject[]
   >([]);
   const [inspectionItems, setInspectionItems] = useState<InspectionItem[]>([]);
-  const [inspectionProfiles, setInspectionProfiles] = useState<
-    InspectionProfile[]
-  >([]);
-  const [inspectionTargets, setInspectionTargets] = useState<
-    InspectionTarget[]
-  >([]);
   const [inspectionResults, setInspectionResults] = useState<
     InspectionResult[]
   >([]);
@@ -168,7 +159,6 @@ export default function App() {
     window.addEventListener("beforeunload", protectReport);
     return () => window.removeEventListener("beforeunload", protectReport);
   }, []);
-  const [configuringProperty, setConfiguringProperty] = useState("");
   const [contracts, setContracts] = useState<Contract[]>([]);
   const [scheduleMonths, setScheduleMonths] = useState<ServiceScheduleMonth[]>(
     [],
@@ -221,8 +211,6 @@ export default function App() {
       setExpenses([]);
       setInspectionSubjects([]);
       setInspectionItems([]);
-      setInspectionProfiles([]);
-      setInspectionTargets([]);
       setInspectionResults([]);
       setReportRevisions([]);
       reportDirty.current = false;
@@ -230,7 +218,6 @@ export default function App() {
       setReportEditorOpen(true);
       setReportPreset(null);
       setWorkMonth(tokyoDate().slice(0, 7));
-      setConfiguringProperty("");
       setExpenseCorrections([]);
       setInvoiceCorrections([]);
       setFocusedReportId("");
@@ -375,8 +362,6 @@ export default function App() {
       invoiceCorrectionRows,
       subjects,
       items,
-      profiles,
-      targets,
       results,
       revisions,
     ] = await Promise.all([
@@ -405,18 +390,6 @@ export default function App() {
       ),
       allRows<InspectionSubject>("inspection_subjects", "sort_order"),
       allRows<InspectionItem>("inspection_items", "sort_order"),
-      allRows<InspectionProfile>(
-        "property_inspection_profiles",
-        "property_id",
-        true,
-        [],
-      ),
-      allRows<InspectionTarget>(
-        "property_inspection_targets",
-        "subject_id",
-        true,
-        ["property_id"],
-      ),
       allRows<InspectionResult>("report_inspection_results", "item_id", true, [
         "report_id",
       ]),
@@ -433,8 +406,6 @@ export default function App() {
     setInvoiceCorrections(invoiceCorrectionRows);
     setInspectionSubjects(subjects);
     setInspectionItems(items);
-    setInspectionProfiles(profiles);
-    setInspectionTargets(targets);
     setInspectionResults(results);
     const historicalPaths = [
       ...new Set(
@@ -1268,19 +1239,13 @@ export default function App() {
                 </div>
                 {reportEditorOpen && (
                   <ReportEditor
-                    key={`${editingReportId || "new"}:${selected}:${reports.find((r) => r.id === editingReportId)?.revision || 0}:${inspectionProfiles.find((p) => p.property_id === selected)?.updated_at || ""}:${reportFormVersion}`}
+                    key={`${editingReportId || "new"}:${selected}:${reports.find((r) => r.id === editingReportId)?.revision || 0}:${reportFormVersion}`}
                     report={reports.find((r) => r.id === editingReportId)}
                     initialKind={reportPreset?.kind}
                     initialDate={reportPreset?.date}
                     property={properties.find((p) => p.id === selected)}
                     subjects={inspectionSubjects}
                     items={inspectionItems}
-                    profile={inspectionProfiles.find(
-                      (p) => p.property_id === selected,
-                    )}
-                    targets={inspectionTargets.filter(
-                      (t) => t.property_id === selected,
-                    )}
                     results={inspectionResults.filter(
                       (r) => r.report_id === editingReportId,
                     )}
@@ -1447,7 +1412,6 @@ export default function App() {
                         <th scope="col">物件番号</th>
                         <th scope="col">顧客番号</th>
                         <th scope="col">ログインID</th>
-                        <th scope="col">設備・点検対象</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1456,49 +1420,11 @@ export default function App() {
                           <td>{property.property_number}</td>
                           <td>{owner?.customer_number || "—"}</td>
                           <td>{owner?.login_id || "—"}</td>
-                          <td>
-                            <button
-                              className="quiet"
-                              disabled={busy}
-                              onClick={() =>
-                                setConfiguringProperty(property.id)
-                              }
-                            >
-                              点検対象を設定
-                            </button>
-                          </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                {configuringProperty && (
-                  <PropertyInspectionSettings
-                    key={`${configuringProperty}:${inspectionProfiles.find((p) => p.property_id === configuringProperty)?.updated_at || ""}`}
-                    propertyNumber={
-                      properties.find((p) => p.id === configuringProperty)
-                        ?.property_number || ""
-                    }
-                    subjects={inspectionSubjects}
-                    targets={inspectionTargets.filter(
-                      (t) => t.property_id === configuringProperty,
-                    )}
-                    busy={busy}
-                    onClose={() => setConfiguringProperty("")}
-                    onSave={(targets) =>
-                      action(async () => {
-                        const result = await db!.rpc(
-                          "save_inspection_targets",
-                          {
-                            p_property_id: configuringProperty,
-                            p_targets: targets,
-                          },
-                        );
-                        if (result.error) throw result.error;
-                      })
-                    }
-                  />
-                )}
                 <p role="status">
                   {propertyRows.length}件 / 全{properties.length}件
                 </p>

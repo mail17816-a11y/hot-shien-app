@@ -10,14 +10,11 @@ import type { Report, Property } from "./Timeline";
 import { ExpenseInputs, type Expense } from "./Expenses";
 import { InspectionReportDetails } from "./InspectionReportDetails";
 import {
-  targetItems,
   resultOptions,
   isLightWork,
   maxReportWorkUnits,
   type InspectionItem,
   type InspectionSubject,
-  type InspectionProfile,
-  type InspectionTarget,
   type InspectionResult,
   type ReportSave,
 } from "./inspections";
@@ -52,8 +49,6 @@ export default function ReportEditor({
   initialDate,
   subjects,
   items,
-  profile,
-  targets,
   results,
   busy,
   savedExpenses = [],
@@ -67,8 +62,6 @@ export default function ReportEditor({
   initialDate?: string;
   subjects: InspectionSubject[];
   items: InspectionItem[];
-  profile?: InspectionProfile;
-  targets: InspectionTarget[];
   results: InspectionResult[];
   busy: boolean;
   savedExpenses?: Expense[];
@@ -85,21 +78,20 @@ export default function ReportEditor({
   const inspection = report
     ? report.inspection_version != null
     : kind === "定期巡回";
+  const templateVersion = Math.max(
+    0,
+    ...subjects.map((subject) => subject.template_version),
+  );
   const assigned = report
     ? items.filter((i) => results.some((r) => r.item_id === i.id))
-    : targetItems(items, subjects, targets, profile?.template_version || 1);
-  const [checks, setChecks] = useState<InspectionResult[]>(
-    assigned.map(
-      (i) =>
-        results.find((r) => r.item_id === i.id) || {
-          item_id: i.id,
-          status: "unconfirmed",
-          result: null,
-          reason: "",
-          memo: "",
-        },
-    ),
-  );
+    : items.filter((item) =>
+        subjects.some(
+          (subject) =>
+            subject.id === item.subject_id &&
+            subject.template_version === templateVersion,
+        ),
+      );
+  const [checks, setChecks] = useState<Record<string, InspectionResult>>({});
   const [kept, setKept] = useState(report?.photo_paths || []);
   const [workUnits, setWorkUnits] = useState(
     report?.work_units?.toString() ?? "",
@@ -113,14 +105,32 @@ export default function ReportEditor({
     if (preview && !dialog?.open) dialog?.showModal();
     if (!preview && dialog?.open) dialog.close();
   }, [preview]);
-  const canInspect =
-    Boolean(profile) &&
-    !targets.some((t) => t.availability === "unknown") &&
-    targets.length === 8;
-  const change = (id: string, patch: Partial<InspectionResult>) =>
-    setChecks((old) =>
-      old.map((row) => (row.item_id === id ? { ...row, ...patch } : row)),
+  const canInspect = assigned.length > 0;
+  const wholeWorkSkipped = work === "not_performed";
+  function checkFor(id: string): InspectionResult {
+    return (
+      checks[id] ??
+      results.find((row) => row.item_id === id) ?? {
+        item_id: id,
+        status: "unconfirmed",
+        result: null,
+        reason: "",
+        memo: "",
+      }
     );
+  }
+  function change(id: string, patch: Partial<InspectionResult>) {
+    setChecks((old) => ({
+      ...old,
+      [id]: { ...checkFor(id), ...old[id], ...patch },
+    }));
+  }
+  function effectiveCheck(id: string): InspectionResult {
+    const row = checkFor(id);
+    return wholeWorkSkipped && row.status !== "not_applicable"
+      ? { ...row, status: "not_performed", result: null, reason: "" }
+      : row;
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError("");
@@ -133,18 +143,7 @@ export default function ReportEditor({
     const reason = String(data.get("reason") || "").trim();
     const unperformed = String(data.get("not_performed_reason") || "").trim();
     const selectedResults = inspection
-      ? assigned
-          .map((i) => checks.find((c) => c.item_id === i.id)!)
-          .map((row) =>
-            work === "not_performed"
-              ? {
-                  ...row,
-                  status: "not_performed" as const,
-                  result: null,
-                  reason: "",
-                }
-              : row,
-          )
+      ? assigned.map((item) => effectiveCheck(item.id))
       : [];
     const files = data
       .getAll("photos")
@@ -325,13 +324,17 @@ export default function ReportEditor({
               defaultValue={report?.body}
             />
           </label>
-          {inspection && !report && !canInspect && (
+          {inspection && !canInspect && (
             <p className="error">
-              物件管理で設備8項目の有無・点検対象を先に設定してください。
+              点検項目を読み込めませんでした。画面を更新してください。
+            </p>
+          )}
+          {inspection && canInspect && (
+            <p className="hint">
+              設備がないなど該当しない項目は「点検対象外」を選びます。
             </p>
           )}
           {inspection &&
-            work === "completed" &&
             subjects
               .filter((s) => assigned.some((i) => i.subject_id === s.id))
               .map((subject) => (
@@ -342,7 +345,17 @@ export default function ReportEditor({
                   {assigned
                     .filter((i) => i.subject_id === subject.id)
                     .map((item) => {
-                      const row = checks.find((c) => c.item_id === item.id)!;
+                      const row = effectiveCheck(item.id);
+                      const states = [
+                        ...(!wholeWorkSkipped
+                          ? [
+                              ["unconfirmed", "未確認"],
+                              ...resultOptions[item.result_kind],
+                            ]
+                          : []),
+                        ["not_applicable", "点検対象外"],
+                        ["not_performed", "今回未実施"],
+                      ];
                       return (
                         <div className="inspection-check" key={item.id}>
                           <fieldset
@@ -351,11 +364,7 @@ export default function ReportEditor({
                           >
                             <legend>{item.label}</legend>
                             <div className="inspection-option-list">
-                              {[
-                                ["unconfirmed", "未確認"],
-                                ...resultOptions[item.result_kind],
-                                ["not_performed", "今回未実施"],
-                              ].map(([value, label]) => (
+                              {states.map(([value, label]) => (
                                 <label
                                   className="inspection-option"
                                   key={value}
@@ -373,6 +382,7 @@ export default function ReportEditor({
                                       change(
                                         item.id,
                                         value === "unconfirmed" ||
+                                          value === "not_applicable" ||
                                           value === "not_performed"
                                           ? {
                                               status: value,
@@ -395,19 +405,20 @@ export default function ReportEditor({
                               ))}
                             </div>
                           </fieldset>
-                          {row.status === "not_performed" && (
-                            <label>
-                              この項目の未実施理由
-                              <textarea
-                                required
-                                maxLength={2000}
-                                value={row.reason}
-                                onChange={(e) =>
-                                  change(item.id, { reason: e.target.value })
-                                }
-                              />
-                            </label>
-                          )}
+                          {row.status === "not_performed" &&
+                            !wholeWorkSkipped && (
+                              <label>
+                                この項目の未実施理由
+                                <textarea
+                                  required
+                                  maxLength={2000}
+                                  value={row.reason}
+                                  onChange={(e) =>
+                                    change(item.id, { reason: e.target.value })
+                                  }
+                                />
+                              </label>
+                            )}
                           <label>
                             メモ
                             <textarea
@@ -485,7 +496,7 @@ export default function ReportEditor({
               <button
                 name="publication_status"
                 value="draft"
-                disabled={busy || (!report && inspection && !canInspect)}
+                disabled={busy || (inspection && !canInspect)}
               >
                 下書きを保存
               </button>
@@ -493,7 +504,7 @@ export default function ReportEditor({
             <button
               name="publication_status"
               value="preview"
-              disabled={busy || (!report && inspection && !canInspect)}
+              disabled={busy || (inspection && !canInspect)}
             >
               {report?.publication_status === "published"
                 ? "訂正内容をプレビュー"
@@ -526,7 +537,7 @@ export default function ReportEditor({
               report={{
                 ...preview.data,
                 inspection_version: inspection
-                  ? (report?.inspection_version ?? profile?.template_version)
+                  ? (report?.inspection_version ?? templateVersion)
                   : null,
               }}
               subjects={subjects}
