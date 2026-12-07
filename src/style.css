@@ -1106,3 +1106,28 @@ fieldset {
 .billing-section-switch {
   margin-bottom: 20px;
 }
+
+.customer-list-entry {
+  margin-block: 12px;
+  padding: 16px 20px;
+}
+.customer-list-entry > summary {
+  cursor: pointer;
+}
+.customer-list-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  align-items: baseline;
+  max-width: calc(100% - 24px);
+  overflow-wrap: anywhere;
+}
+.customer-list-summary time,
+.customer-list-summary > span:not(.tag) {
+  color: #526c59;
+}
+.customer-list-details {
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #dce5db;
+}

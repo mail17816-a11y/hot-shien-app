@@ -50,10 +50,12 @@ export function InvoiceDetails({
   invoice,
   lines,
   corrections = [],
+  showIntroduction = true,
 }: {
   invoice: Invoice;
   lines: InvoiceLine[];
   corrections?: InvoiceLineCorrection[];
+  showIntroduction?: boolean;
 }) {
   const rows = lines.filter((line) => line.invoice_id === invoice.id);
   const fixed = rows
@@ -64,8 +66,8 @@ export function InvoiceDetails({
     .reduce((sum, line) => sum + line.amount_yen, 0);
   return (
     <div className="invoice-details">
-      <h3>{invoice.period.slice(0, 7)}分の料金案内</h3>
-      <BillingNotice />
+      {showIntroduction && <h3>{invoice.period.slice(0, 7)}分の料金案内</h3>}
+      {showIntroduction && <BillingNotice />}
       <small>
         顧客ごとの合計です。複数物件の契約がある場合は、その内訳も表示します。
       </small>

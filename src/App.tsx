@@ -11,6 +11,7 @@ import { loginEmail, normalizePropertyNumber, jwtIssuedAt } from "./login";
 import ScreenNavigation from "./ScreenNavigation";
 import ReportEditor from "./ReportEditor";
 import PropertyRegistration from "./PropertyRegistration";
+import { CustomerInvoiceList, CustomerReportList } from "./CustomerLists";
 import PropertyCsvImport from "./PropertyCsvImport";
 import type { PropertyCsvResult, PropertyCsvRow } from "./propertyCsv";
 import type { RegistrationResult } from "./IdentifierField";
@@ -996,6 +997,12 @@ export default function App() {
         <ScreenNavigation screen={tab}>
           {[
             ["timeline", "コミュニケーション"],
+            ...(profile?.role === "customer"
+              ? [
+                  ["customer-reports", "作業報告"],
+                  ["customer-invoices", "請求確認"],
+                ]
+              : []),
             [
               "requests",
               profile?.role === "customer"
@@ -1078,7 +1085,11 @@ export default function App() {
                               ? "月次請求"
                               : tab === "service-rates"
                                 ? "共通料金表"
-                                : "ユーザー管理"}
+                                : tab === "customer-reports"
+                                  ? "作業報告"
+                                  : tab === "customer-invoices"
+                                    ? "請求確認"
+                                    : "ユーザー管理"}
             </h1>
           </div>
           <button
@@ -1108,29 +1119,31 @@ export default function App() {
         )}
         {profile && (
           <>
-            <section className="summary">
-              <div>
-                <small>管理物件</small>
-                <strong>
-                  {properties.length}
-                  <em>件</em>
-                </strong>
-              </div>
-              <div>
-                <small>作業報告</small>
-                <strong>
-                  {reports.length}
-                  <em>件</em>
-                </strong>
-              </div>
-              <div>
-                <small>未完了の依頼</small>
-                <strong>
-                  {requests.filter((r) => r.status !== "完了").length}
-                  <em>件</em>
-                </strong>
-              </div>
-            </section>
+            {tab !== "customer-reports" && tab !== "customer-invoices" && (
+              <section className="summary">
+                <div>
+                  <small>管理物件</small>
+                  <strong>
+                    {properties.length}
+                    <em>件</em>
+                  </strong>
+                </div>
+                <div>
+                  <small>作業報告</small>
+                  <strong>
+                    {reports.length}
+                    <em>件</em>
+                  </strong>
+                </div>
+                <div>
+                  <small>未完了の依頼</small>
+                  <strong>
+                    {requests.filter((r) => r.status !== "完了").length}
+                    <em>件</em>
+                  </strong>
+                </div>
+              </section>
+            )}
             {(tab === "timeline" ||
               tab === "report" ||
               (tab === "requests" && profile.role === "customer")) && (
@@ -1207,6 +1220,27 @@ export default function App() {
                 messagesReady={messagesReady}
                 onPost={postMessage}
                 onStatus={changeStatus}
+              />
+            )}
+            {tab === "customer-reports" && profile.role === "customer" && (
+              <CustomerReportList
+                customerId={profile.id}
+                properties={properties}
+                reports={reports}
+                subjects={inspectionSubjects}
+                items={inspectionItems}
+                results={inspectionResults}
+                revisions={reportRevisions}
+                expenses={expenses}
+                corrections={expenseCorrections}
+              />
+            )}
+            {tab === "customer-invoices" && profile.role === "customer" && (
+              <CustomerInvoiceList
+                customerId={profile.id}
+                invoices={invoices}
+                lines={invoiceLines}
+                corrections={invoiceCorrections}
               />
             )}
             {tab === "schedule" && profile.role !== "customer" && (
