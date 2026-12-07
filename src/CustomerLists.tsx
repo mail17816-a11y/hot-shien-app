@@ -1,0 +1,238 @@
+import { useState } from "react";
+import { InvoiceDetails, yen, type Invoice, type InvoiceLine } from "./Billing";
+import BillingNotice from "./BillingNotice";
+import CustomerReportPhoto from "./CustomerReportPhoto";
+import ExpenseCorrectionHistory, {
+  type ExpenseCorrection,
+  type InvoiceLineCorrection,
+} from "./ExpenseCorrectionHistory";
+import {
+  InspectionReportDetails,
+  ReportRevisionHistory,
+} from "./InspectionReportDetails";
+import type { Expense } from "./Expenses";
+import type {
+  InspectionItem,
+  InspectionResult,
+  InspectionSubject,
+  ReportRevision,
+} from "./inspections";
+import type { Property, Report } from "./Timeline";
+
+type ReportListProps = {
+  customerId: string;
+  properties: Property[];
+  reports: Report[];
+  subjects: InspectionSubject[];
+  items: InspectionItem[];
+  results: InspectionResult[];
+  revisions: ReportRevision[];
+  expenses: Expense[];
+  corrections: ExpenseCorrection[];
+};
+
+function ReportEntry({
+  report,
+  propertyNumber,
+  subjects,
+  items,
+  results,
+  revisions,
+  expenses,
+  corrections,
+}: Omit<ReportListProps, "customerId" | "properties" | "reports"> & {
+  report: Report;
+  propertyNumber: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="panel customer-list-entry"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        <span className="customer-list-summary">
+          <strong>{report.kind}</strong>
+          <span>{propertyNumber}</span>
+          <time dateTime={report.performed_on}>{report.performed_on}</time>
+          {report.work_status === "not_performed" && (
+            <span className="tag">未実施</span>
+          )}
+        </span>
+      </summary>
+      {open && (
+        <div className="customer-list-details">
+          <p className="body">{report.body}</p>
+          <InspectionReportDetails
+            report={report}
+            subjects={subjects}
+            items={items}
+            results={results.filter((row) => row.report_id === report.id)}
+          />
+          {report.photo_paths.length > 0 && (
+            <div className="photos">
+              {report.photo_paths.map((path, index) => (
+                <CustomerReportPhoto
+                  key={path}
+                  path={path}
+                  alt={report.kind + "の報告写真 " + (index + 1)}
+                />
+              ))}
+            </div>
+          )}
+          {expenses.length > 0 && (
+            <div className="report-expenses">
+              <h3>実費請求</h3>
+              <ul>
+                {expenses.map((expense) => (
+                  <li key={expense.id}>
+                    {expense.item} ／ {yen(expense.amount_yen)}
+                  </li>
+                ))}
+              </ul>
+              <p>
+                実費合計{" "}
+                {yen(
+                  expenses.reduce(
+                    (sum, expense) => sum + expense.amount_yen,
+                    0,
+                  ),
+                )}
+              </p>
+              <BillingNotice />
+            </div>
+          )}
+          <ReportRevisionHistory
+            authenticatedPhotos
+            subjects={subjects}
+            items={items}
+            revisions={revisions.filter(
+              (row) => row.report_id === report.id && row.customer_visible,
+            )}
+          />
+          <ExpenseCorrectionHistory
+            corrections={corrections.filter(
+              (row) =>
+                row.report_id === report.id && row.customer_visible !== false,
+            )}
+          />
+        </div>
+      )}
+    </details>
+  );
+}
+
+export function CustomerReportList({
+  customerId,
+  properties,
+  reports,
+  expenses,
+  ...details
+}: ReportListProps) {
+  const [propertyId, setPropertyId] = useState("");
+  const owned = properties.filter(
+    (property) => property.customer_id === customerId,
+  );
+  const propertyNumbers = new Map(
+    owned.map((property) => [property.id, property.property_number]),
+  );
+  const selected = propertyNumbers.has(propertyId) ? propertyId : "";
+  const visible = reports
+    .filter(
+      (report) =>
+        report.publication_status === "published" &&
+        propertyNumbers.has(report.property_id) &&
+        (!selected || report.property_id === selected),
+    )
+    .sort(
+      (left, right) =>
+        right.performed_on.localeCompare(left.performed_on) ||
+        (right.published_at ?? right.created_at).localeCompare(
+          left.published_at ?? left.created_at,
+        ),
+    );
+  return (
+    <>
+      {owned.length > 1 && (
+        <label className="selector">
+          表示する物件
+          <select
+            value={selected}
+            onChange={(event) => setPropertyId(event.target.value)}
+          >
+            <option value="">すべての物件</option>
+            {owned.map((property) => (
+              <option key={property.id} value={property.id}>
+                {property.property_number}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {visible.length === 0 && (
+        <p className="empty">表示できる作業報告はありません。</p>
+      )}
+      {visible.map((report) => (
+        <ReportEntry
+          key={report.id}
+          report={report}
+          propertyNumber={propertyNumbers.get(report.property_id)!}
+          expenses={expenses.filter((row) => row.report_id === report.id)}
+          {...details}
+        />
+      ))}
+    </>
+  );
+}
+
+export function CustomerInvoiceList({
+  customerId,
+  invoices,
+  lines,
+  corrections,
+}: {
+  customerId: string;
+  invoices: Invoice[];
+  lines: InvoiceLine[];
+  corrections: InvoiceLineCorrection[];
+}) {
+  const visible = invoices
+    .filter(
+      (invoice) =>
+        invoice.customer_id === customerId && invoice.status === "published",
+    )
+    .sort((left, right) => right.period.localeCompare(left.period));
+  if (visible.length === 0)
+    return <p className="empty">公開されている料金案内はありません。</p>;
+  return (
+    <>
+      <BillingNotice />
+      {visible.map((invoice) => {
+        const rows = lines.filter((line) => line.invoice_id === invoice.id);
+        const [year, month] = invoice.period.split("-");
+        return (
+          <details className="panel customer-list-entry" key={invoice.id}>
+            <summary>
+              <span className="customer-list-summary">
+                <strong>
+                  {year}年{Number(month)}月分
+                </strong>
+                <span>
+                  合計 {yen(rows.reduce((sum, row) => sum + row.amount_yen, 0))}
+                </span>
+              </span>
+            </summary>
+            <div className="customer-list-details">
+              <InvoiceDetails
+                invoice={invoice}
+                lines={rows}
+                corrections={corrections}
+                showIntroduction={false}
+              />
+            </div>
+          </details>
+        );
+      })}
+    </>
+  );
+}
