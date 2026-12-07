@@ -610,7 +610,7 @@ test("物件点検対象・下書き公開・未実施・報告訂正・写真�
 
     for (const migration of [
       "20261202055800_report_work_units.sql",
-      "20261207030922_inspection_not_applicable.sql",
+      "20261207031826_inspection_not_applicable.sql",
     ]) {
       await db.exec(
         await readFile(
