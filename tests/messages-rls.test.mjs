@@ -389,6 +389,80 @@ test("メッセージの権限をPostgreSQLのRLSで検証する", async (t) => 
         assert.equal((await asUser(users.b, read)).rows.length, 0);
       }
     });
+    await t.test(
+      "物件のお問い合わせへの返信を同じ物件の顧客投稿に限定する",
+      async () => {
+        await db.exec(
+          await readFile(
+            new URL(
+              "../supabase/migrations/20261209051301_property_inquiry_replies.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        const {
+          rows: [inquiry],
+        } = await db.query(
+          "select id from public.property_messages where property_id=$1 and kind='お問い合わせ'",
+          [propertyA],
+        );
+        const {
+          rows: [message],
+        } = await db.query(
+          "select id from public.property_messages where property_id=$1 and kind='その他メッセージ'",
+          [propertyB],
+        );
+        const reply = (property, author, parent) =>
+          db.query(
+            "insert into public.property_messages(property_id,author_id,kind,body,reply_to_id) values($1,$2,'その他メッセージ','問い合わせへの返信',$3) returning id,reply_to_id",
+            [property, author, parent],
+          );
+
+        for (const staff of [users.admin, users.worker]) {
+          await asUser(staff, async () => {
+            const [linked] = (await reply(propertyA, staff, inquiry.id)).rows;
+            assert.equal(linked.reply_to_id, inquiry.id);
+            assert.equal(
+              (await insert(propertyA, staff)).rows[0].reply_to_id,
+              null,
+            );
+            for (const [customer, count] of [
+              [users.a, 1],
+              [users.b, 0],
+            ]) {
+              await db.query(
+                "select set_config('request.jwt.claim.sub',$1,true)",
+                [customer],
+              );
+              assert.equal(
+                (
+                  await db.query(
+                    "select id from public.property_messages where id=$1",
+                    [linked.id],
+                  )
+                ).rows.length,
+                count,
+              );
+            }
+          });
+        }
+        await assert.rejects(
+          asUser(users.a, () => reply(propertyA, users.a, inquiry.id)),
+          { code: "42501" },
+        );
+        await assert.rejects(
+          asUser(users.worker, () =>
+            reply(propertyB, users.worker, inquiry.id),
+          ),
+          { code: "42501" },
+        );
+        await assert.rejects(
+          asUser(users.admin, () => reply(propertyB, users.admin, message.id)),
+          { code: "42501" },
+        );
+      },
+    );
     await t.test("停止アカウントと未ログインからの操作を拒否する", async () => {
       await db.query("update public.profiles set active=false where id=$1", [
         users.a,

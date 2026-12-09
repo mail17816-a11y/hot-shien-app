@@ -1071,7 +1071,11 @@ export default function App() {
       }
     });
   }
-  async function postMessage(post: Post, propertyId = selected) {
+  async function postMessage(
+    post: Post,
+    propertyId = selected,
+    replyToId?: string,
+  ) {
     if (!propertyId || !profile) {
       setError("投稿先の物件を選択してください。");
       return false;
@@ -1098,6 +1102,7 @@ export default function App() {
               author_id: profile.id,
               kind: post.kind,
               body: post.body,
+              reply_to_id: replyToId,
             });
       if (result.error) throw result.error;
     });
@@ -1548,7 +1553,15 @@ export default function App() {
                 messagesReady={messagesReady}
                 inquiries={generalInquiries?.inquiries ?? []}
                 inquiryReplies={generalInquiries?.replies ?? []}
-                onInquiryReply={(id, body) => postGeneralInquiry(body, id)}
+                onInquiryReply={(id, body, propertyId) =>
+                  propertyId
+                    ? postMessage(
+                        { kind: "その他メッセージ", workKind: "", body },
+                        propertyId,
+                        id,
+                      )
+                    : postGeneralInquiry(body, id)
+                }
                 onStatus={changeContactStatus}
                 onRedact={profile.role === "admin" ? redactContact : undefined}
                 onOpen={(target) => {

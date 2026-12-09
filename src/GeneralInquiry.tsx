@@ -32,7 +32,7 @@ export function InquiryReplies({
   busy,
   onRedact,
 }: {
-  replies: InquiryReply[];
+  replies: Pick<InquiryReply, "id" | "body" | "created_at" | "redacted_at">[];
   busy?: boolean;
   onRedact?: (id: string) => void;
 }) {
@@ -44,7 +44,7 @@ export function InquiryReplies({
       <p className="body">{reply.body}</p>
       {onRedact && !reply.redacted_at && (
         <button
-          className="quiet"
+          className="contact-redact-button"
           disabled={busy}
           onClick={() => onRedact(reply.id)}
         >

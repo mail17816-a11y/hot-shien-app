@@ -634,10 +634,19 @@ fieldset {
 .contact-inbox-table td:nth-child(6) {
   white-space: nowrap;
 }
-.contact-inbox-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.contact-inbox-can-redact {
+  min-width: 1020px;
+}
+.contact-inbox-redact {
+  text-align: right;
+  white-space: nowrap;
+}
+.contact-redact-button {
+  background: #8b3035;
+  color: #fff;
+}
+.inbox-reply-dialog .contact-redact-button + button {
+  margin-inline-start: 8px;
 }
 .inbox-filters {
   grid-template-columns: repeat(3, minmax(0, 1fr));

@@ -67,6 +67,7 @@ export type WorkRequest = {
 };
 export type Message = {
   report_id?: string;
+  reply_to_id?: string | null;
   id: string;
   property_id: string;
   author_id: string;
@@ -372,7 +373,11 @@ export default function Timeline({
                     <span className="tag">
                       {entry.type === "request"
                         ? `作業依頼 · ${r.kind}`
-                        : r.kind}
+                        : entry.type === "message" &&
+                            "reply_to_id" in entry.data &&
+                            entry.data.reply_to_id
+                          ? "お問い合わせへの返信"
+                          : r.kind}
                     </span>
                     {entry.type === "report" && (
                       <small>作業日：{entry.data.performed_on}</small>
