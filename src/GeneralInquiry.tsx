@@ -4,6 +4,8 @@ export type GeneralInquiry = {
   id: string;
   customer_id: string;
   body: string;
+  handling_status?: string;
+  redacted_at?: string | null;
   created_at: string;
 };
 
@@ -11,6 +13,7 @@ export type InquiryReply = {
   id: string;
   inquiry_id: string;
   body: string;
+  redacted_at?: string | null;
   created_at: string;
 };
 
@@ -24,13 +27,30 @@ export function InquiryTime({ date }: { date: string }) {
   return <time dateTime={date}>{inquiryDate.format(new Date(date))}</time>;
 }
 
-export function InquiryReplies({ replies }: { replies: InquiryReply[] }) {
+export function InquiryReplies({
+  replies,
+  busy,
+  onRedact,
+}: {
+  replies: InquiryReply[];
+  busy?: boolean;
+  onRedact?: (id: string) => void;
+}) {
   return replies.map((reply) => (
     <div key={reply.id}>
       <small>
         担当者からの返信 ／ <InquiryTime date={reply.created_at} />
       </small>
       <p className="body">{reply.body}</p>
+      {onRedact && !reply.redacted_at && (
+        <button
+          className="quiet"
+          disabled={busy}
+          onClick={() => onRedact(reply.id)}
+        >
+          返信本文を削除
+        </button>
+      )}
     </div>
   ));
 }

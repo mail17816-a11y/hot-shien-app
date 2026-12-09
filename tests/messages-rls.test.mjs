@@ -256,6 +256,139 @@ test("メッセージの権限をPostgreSQLのRLSで検証する", async (t) => 
         );
       },
     );
+    await t.test("対応状況の更新と本文削除の権限を分離する", async () => {
+      await db.exec(
+        "create schema palette_private; grant usage on schema palette_private to authenticated;",
+      );
+      await db.exec(
+        await readFile(
+          new URL(
+            "../supabase/migrations/20261209045413_customer_contact_handling.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
+      const {
+        rows: [request],
+      } = await db.query(
+        "insert into public.work_requests(property_id,customer_id,kind,body) values($1,$2,'その他','依頼本文') returning id,status",
+        [propertyA, users.a],
+      );
+      assert.equal(request.status, "受付待ち");
+
+      const targets = [
+        ["request", "work_requests", request.id, "status"],
+        [
+          "message",
+          "property_messages",
+          (
+            await db.query(
+              "select id from public.property_messages where property_id=$1",
+              [propertyA],
+            )
+          ).rows[0].id,
+          "handling_status",
+        ],
+        [
+          "inquiry",
+          "general_inquiries",
+          (await db.query("select id from public.general_inquiries")).rows[0]
+            .id,
+          "handling_status",
+        ],
+        [
+          "inquiry-reply",
+          "general_inquiry_replies",
+          (await db.query("select id from public.general_inquiry_replies"))
+            .rows[0].id,
+        ],
+      ];
+      const redact = (kind, id) =>
+        db.query("select public.redact_customer_contact($1,$2)", [kind, id]);
+
+      for (const [kind, table, id, field] of targets) {
+        if (field) {
+          const setStatus = (status) =>
+            db.query(
+              `update public.${table} set ${field}=$1 where id=$2 returning ${field}`,
+              [status, id],
+            );
+          assert.equal(
+            (await asUser(users.a, () => setStatus("完了"))).rows.length,
+            0,
+          );
+          assert.equal(
+            (await asUser(users.worker, () => setStatus("保留"))).rows[0][
+              field
+            ],
+            "保留",
+          );
+          assert.equal(
+            (await asUser(users.admin, () => setStatus("対応中"))).rows[0][
+              field
+            ],
+            "対応中",
+          );
+          await assert.rejects(
+            asUser(users.worker, () => setStatus("不明")),
+            /check constraint/,
+          );
+        }
+        for (const user of [users.a, users.worker]) {
+          await assert.rejects(
+            asUser(user, () => redact(kind, id)),
+            /管理者権限/,
+          );
+        }
+        await assert.rejects(
+          asUser(null, () => redact(kind, id), "anon"),
+          /permission denied/,
+        );
+        await assert.rejects(
+          asUser(users.admin, () =>
+            db.query(
+              `update public.${table} set body='任意の書換え' where id=$1`,
+              [id],
+            ),
+          ),
+          /permission denied/,
+        );
+
+        const read = () =>
+          db.query(`select * from public.${table} where id=$1`, [id]);
+        const [original] = (await read()).rows;
+        assert.ok(original.body && !original.redacted_at);
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)", [
+          users.admin,
+        ]);
+        await db.exec("set role authenticated");
+        try {
+          await redact(kind, id);
+          const [masked] = (await read()).rows;
+          assert.equal(masked.body, "削除されました");
+          assert.ok(masked.redacted_at);
+          await redact(kind, id);
+          assert.deepEqual((await read()).rows[0], masked);
+          const { body, redacted_at, ...preserved } = masked;
+          assert.deepEqual(
+            preserved,
+            Object.fromEntries(
+              Object.entries(original).filter(
+                ([key]) => key !== "body" && key !== "redacted_at",
+              ),
+            ),
+          );
+        } finally {
+          await db.exec("reset role");
+        }
+        assert.equal(
+          (await asUser(users.a, read)).rows[0].body,
+          "削除されました",
+        );
+        assert.equal((await asUser(users.b, read)).rows.length, 0);
+      }
+    });
     await t.test("停止アカウントと未ログインからの操作を拒否する", async () => {
       await db.query("update public.profiles set active=false where id=$1", [
         users.a,

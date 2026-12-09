@@ -1,6 +1,7 @@
 import CustomerReportPhoto from "./CustomerReportPhoto";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buildTimeline, type InboxTarget } from "./feed";
+import { handlingStatus, handlingStatuses } from "./contactStatus";
 import {
   InspectionReportDetails,
   ReportRevisionHistory,
@@ -61,6 +62,7 @@ export type WorkRequest = {
   kind: string;
   body: string;
   status: string;
+  redacted_at?: string | null;
   created_at: string;
 };
 export type Message = {
@@ -71,6 +73,8 @@ export type Message = {
   author_role: Profile["role"];
   kind: string;
   body: string;
+  handling_status?: string;
+  redacted_at?: string | null;
   created_at: string;
 };
 export type Post = { kind: string; workKind: string; body: string };
@@ -547,21 +551,19 @@ export default function Timeline({
                 {entry.type === "request" &&
                   (profile.role === "customer" ? (
                     <span className="request-status">
-                      対応状況：{entry.data.status}
+                      対応状況：{handlingStatus(entry.data.status)}
                     </span>
                   ) : (
                     <label>
                       対応状況
                       <select
-                        value={entry.data.status}
+                        value={handlingStatus(entry.data.status)}
                         disabled={busy}
                         onChange={(event) => onStatus(r.id, event.target.value)}
                       >
-                        {["受付待ち", "受付済み", "作業中", "完了"].map(
-                          (status) => (
-                            <option key={status}>{status}</option>
-                          ),
-                        )}
+                        {handlingStatuses.map((status) => (
+                          <option key={status}>{status}</option>
+                        ))}
                       </select>
                     </label>
                   ))}
