@@ -29,8 +29,8 @@
 - `src/Expenses.tsx`: 報告時の実費入力・管理者修正。`Billing.tsx`: 簡易契約、下書き、公開、撤回。
 - `supabase/migrations/`: DB変更。`supabase/functions/admin-users/`: サーバー専用のAuth管理処理。
 - GitHub: `mail17816-a11y/hot-shien-app`、通常のベースは最新の `main`、作業ブランチは `codex/`。
-- 本番Vercel: チーム `minnou` の **hot-shien-app**。似た名前の別プロジェクトもあるので必ず対象を確認します。
-- 本番Supabase: **bwydtrphjvfiufhqxhzj**。別接続のminnou / minnou-devと取り違えないでください。
+- 本番Vercel: チーム `kirakira-toiro` の **hot-shien-app**。本番URLは `https://hot-shien-app-mocha.vercel.app/` です。
+- 本番Supabase: **xwylniixzitobywshjar**。本番URLで配信しているアプリの接続先と照合してください。
 - リリース履歴や実装状態はGitHubの最新mainと既存のマイグレーションを確認してください。ローカルの古いブランチやこのファイルだけで適用状態を決めません。
 
 ## 変更・公開

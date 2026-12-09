@@ -34,7 +34,7 @@ mail17816-a11y/hot-shien-appを開発する環境を用意してください。
 コード編集、DB権限のローカルテスト、ビルドには、本番キーも外部DBも不要です。実ログインを使う画面確認では次の通常の環境変数を設定します。
 
 ```dotenv
-VITE_SUPABASE_URL=https://bwydtrphjvfiufhqxhzj.supabase.co
+VITE_SUPABASE_URL=https://xwylniixzitobywshjar.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=管理画面の公開キーを設定
 ```
 
@@ -42,7 +42,7 @@ VITE_SUPABASE_PUBLISHABLE_KEY=管理画面の公開キーを設定
 
 このデスクトップで接続したSupabase・Vercel・Driveの認証がクラウドでも使えるとは仮定しません。クラウド側で利用可能な接続を確認し、必要なサービスだけを追加設定します。認証のない状態でも、変更・テスト・PR作成までを進められる構成です。GitHub書き込み権限は別途必要です。
 
-ネットワークは依存パッケージの取得先を許可します。実DBに接続する場合は `bwydtrphjvfiufhqxhzj.supabase.co`、管理APIを利用する場合はその利用先など、必要なホストを追加します。クラウド環境には環境変数と許可されたHTTPS宛先用のNetwork secretsを設定する機能があります。秘密の設定は環境の設定画面で行い、チャットやGitへ貼り付けません。
+ネットワークは依存パッケージの取得先を許可します。実DBに接続する場合は `xwylniixzitobywshjar.supabase.co`、管理APIを利用する場合はその利用先など、必要なホストを追加します。クラウド環境には環境変数と許可されたHTTPS宛先用のNetwork secretsを設定する機能があります。秘密の設定は環境の設定画面で行い、チャットやGitへ貼り付けません。
 
 Vercelの環境変数とCodex Cloudの環境変数は、それぞれの実行環境で確認してください。クラウド設定を済ませただけではVercel側の値は変更されません。
 
