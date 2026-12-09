@@ -163,6 +163,99 @@ test("メッセージの権限をPostgreSQLのRLSで検証する", async (t) => 
         );
       },
     );
+    await t.test(
+      "物件指定なしの問い合わせと返信を顧客ごとに分離する",
+      async () => {
+        await db.exec(
+          await readFile(
+            new URL(
+              "../supabase/migrations/20261209040319_customer_general_inquiries.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        const insertInquiry = (body) =>
+          db.query(
+            "insert into public.general_inquiries(body) values($1) returning id, customer_id",
+            [body],
+          );
+        const insertReply = (id) =>
+          db.query(
+            "insert into public.general_inquiry_replies(inquiry_id,body) values($1,'担当者からの返信') returning author_id",
+            [id],
+          );
+        await asUser(users.a, async () => {
+          const [inquiry] = (await insertInquiry("物件指定なし")).rows;
+          assert.equal(inquiry.customer_id, users.a);
+        });
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)", [
+          users.a,
+        ]);
+        const [inquiry] = (await insertInquiry("保存済みの問い合わせ")).rows;
+        await assert.rejects(
+          asUser(users.a, () => insertReply(inquiry.id)),
+          /row-level security/,
+        );
+        await assert.rejects(
+          asUser(users.a, () =>
+            db.query(
+              "insert into public.general_inquiries(customer_id,body) values($1,'偽装')",
+              [users.b],
+            ),
+          ),
+          /permission denied/,
+        );
+        await assert.rejects(
+          asUser(users.a, () => insertInquiry(" \n　")),
+          /check constraint/,
+        );
+        for (const staff of [users.admin, users.worker]) {
+          await asUser(staff, async () => {
+            assert.equal(
+              (await db.query("select id from public.general_inquiries")).rows
+                .length,
+              1,
+            );
+            assert.equal(
+              (await insertReply(inquiry.id)).rows[0].author_id,
+              staff,
+            );
+          });
+        }
+        await db.query("select set_config('request.jwt.claim.sub',$1,false)", [
+          users.worker,
+        ]);
+        await insertReply(inquiry.id);
+        for (const [user, count] of [
+          [users.a, 1],
+          [users.b, 0],
+        ]) {
+          await asUser(user, async () => {
+            for (const table of [
+              "general_inquiries",
+              "general_inquiry_replies",
+            ])
+              assert.equal(
+                (await db.query(`select id from public.${table}`)).rows.length,
+                count,
+              );
+          });
+        }
+        await assert.rejects(
+          asUser(users.worker, () => insertInquiry("職員による投稿")),
+          /row-level security/,
+        );
+        await assert.rejects(
+          asUser(
+            null,
+            () => db.query("select * from public.general_inquiry_replies"),
+            "anon",
+          ),
+          /permission denied/,
+        );
+      },
+    );
     await t.test("停止アカウントと未ログインからの操作を拒否する", async () => {
       await db.query("update public.profiles set active=false where id=$1", [
         users.a,
@@ -178,6 +271,13 @@ test("メッセージの権限をPostgreSQLのRLSで検証する", async (t) => 
         asUser(users.a, () => insert(propertyA, users.a)),
         /row-level security/,
       );
+      await asUser(users.a, async () => {
+        for (const table of ["general_inquiries", "general_inquiry_replies"])
+          assert.equal(
+            (await db.query(`select id from public.${table}`)).rows.length,
+            0,
+          );
+      });
       await assert.rejects(
         asUser(
           null,

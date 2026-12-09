@@ -28,6 +28,8 @@ import type {
 } from "./ExpenseCorrectionHistory";
 import UserManagement, { type UserOperation } from "./UserManagement";
 import RequestInbox from "./RequestInbox";
+import CustomerContact from "./CustomerContact";
+import type { GeneralInquiry, InquiryReply } from "./GeneralInquiry";
 import type { InboxTarget } from "./feed";
 import WorkSchedule from "./WorkSchedule";
 import { tokyoDate } from "./plannedWork";
@@ -158,6 +160,10 @@ export default function App() {
     [people, setPeople] = useState<Profile[]>([]);
   const [messages, setMessages] = useState<Message[]>([]),
     [messagesReady, setMessagesReady] = useState(false);
+  const [generalInquiries, setGeneralInquiries] = useState<{
+    inquiries: GeneralInquiry[];
+    replies: InquiryReply[];
+  } | null>(null);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [expenseCorrections, setExpenseCorrections] = useState<
     ExpenseCorrection[]
@@ -263,6 +269,7 @@ export default function App() {
       setRequests([]);
       setPeople([]);
       setMessages([]);
+      setGeneralInquiries(null);
       setExpenses([]);
       setInspectionSubjects([]);
       setInspectionItems([]);
@@ -392,7 +399,7 @@ export default function App() {
         : "timeline",
     );
     setProfile(p.data);
-    const [propertyData, reportRows, c, m] = await Promise.all([
+    const [propertyData, reportRows, c, m, inquiryData] = await Promise.all([
       allRows<Property>("properties", "property_number"),
       allRows<Report>("reports", "created_at", false),
       db
@@ -403,11 +410,21 @@ export default function App() {
         .from("property_messages")
         .select("*")
         .order("created_at", { ascending: true }),
+      Promise.all([
+        allRows<GeneralInquiry>("general_inquiries", "created_at", false),
+        allRows<InquiryReply>("general_inquiry_replies", "created_at"),
+      ])
+        .then(([inquiries, replies]) => ({ inquiries, replies }))
+        .catch((error) => {
+          if (["PGRST205", "42P01"].includes(error?.code)) return null;
+          throw error;
+        }),
     ]);
     if (version !== generation.current) return;
     if (c.error) throw c.error;
     setProperties(propertyData);
     setRequests(c.data);
+    setGeneralInquiries(inquiryData);
     if (m.error) {
       setMessages([]);
       setMessagesReady(false);
@@ -932,8 +949,8 @@ export default function App() {
       }
     });
   }
-  async function postMessage(post: Post) {
-    if (!selected || !profile) {
+  async function postMessage(post: Post, propertyId = selected) {
+    if (!propertyId || !profile) {
       setError("投稿先の物件を選択してください。");
       return false;
     }
@@ -949,17 +966,38 @@ export default function App() {
       const result =
         post.kind === "作業依頼"
           ? await db!.from("work_requests").insert({
-              property_id: selected,
+              property_id: propertyId,
               customer_id: profile.id,
               kind: post.workKind,
               body: post.body,
             })
           : await db!.from("property_messages").insert({
-              property_id: selected,
+              property_id: propertyId,
               author_id: profile.id,
               kind: post.kind,
               body: post.body,
             });
+      if (result.error) throw result.error;
+    });
+  }
+  async function postGeneralInquiry(body: string, inquiryId?: string) {
+    if (!generalInquiries) {
+      setError("物件指定なしのお問い合わせは準備中です。");
+      return false;
+    }
+    if (!body) {
+      setError(
+        inquiryId ? "返信内容を入力してください。" : "内容を入力してください。",
+      );
+      return false;
+    }
+    return action(async () => {
+      const result = inquiryId
+        ? await db!.from("general_inquiry_replies").insert({
+            inquiry_id: inquiryId,
+            body,
+          })
+        : await db!.from("general_inquiries").insert({ body });
       if (result.error) throw result.error;
     });
   }
@@ -997,7 +1035,6 @@ export default function App() {
           value?.toLowerCase().includes(propertySearch.trim().toLowerCase()),
       ),
     );
-  const filteredRequests = requests.filter((r) => r.property_id === selected);
   if (!ready)
     return (
       <main className="login">
@@ -1172,9 +1209,7 @@ export default function App() {
                 </div>
               </section>
             )}
-            {(tab === "timeline" ||
-              tab === "report" ||
-              (tab === "requests" && profile.role === "customer")) && (
+            {(tab === "timeline" || tab === "report") && (
               <label className="selector">
                 対象の物件
                 <select
@@ -1368,6 +1403,9 @@ export default function App() {
                 people={people}
                 busy={busy}
                 messagesReady={messagesReady}
+                inquiries={generalInquiries?.inquiries ?? []}
+                inquiryReplies={generalInquiries?.replies ?? []}
+                onInquiryReply={(id, body) => postGeneralInquiry(body, id)}
                 onStatus={changeStatus}
                 onOpen={(target) => {
                   clearReportFocus();
@@ -1378,74 +1416,41 @@ export default function App() {
               />
             )}
             {tab === "requests" && profile.role === "customer" && (
-              <section>
-                {profile.role === "customer" && (
-                  <div className="panel">
-                    <h2>作業を依頼する</h2>
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const form = e.currentTarget,
-                          f = new FormData(form);
-                        action(async () => {
-                          const r = await db!.from("work_requests").insert({
-                            property_id: selected,
-                            customer_id: profile.id,
-                            kind: f.get("kind"),
-                            body: f.get("body"),
-                          });
-                          if (r.error) throw r.error;
-                          form.reset();
-                        });
-                      }}
-                    >
-                      <p className="muted">
-                        対象の物件を選び、ご希望の作業をお知らせください。
-                      </p>
-                      <label>
-                        作業種別
-                        <select name="kind">
-                          <option>除草・清掃</option>
-                          <option>郵便物転送</option>
-                          <option>その他</option>
-                        </select>
-                      </label>
-                      <label>
-                        ご依頼内容
-                        <textarea
-                          name="body"
-                          rows={3}
-                          maxLength={5000}
-                          required
-                        />
-                      </label>
-                      <button disabled={busy || !selected}>依頼を送信</button>
-                    </form>
-                  </div>
+              <CustomerContact
+                properties={properties}
+                requests={requests}
+                inquiries={generalInquiries?.inquiries ?? []}
+                replies={generalInquiries?.replies ?? []}
+                propertyInquiries={messages.filter(
+                  (message) =>
+                    message.kind === "お問い合わせ" &&
+                    message.author_id === profile.id,
                 )}
-                <h2>依頼一覧</h2>
-                {!filteredRequests.length && (
-                  <div className="empty">ご依頼はありません。</div>
-                )}
-                {filteredRequests.map((r) => (
-                  <article className="panel" key={r.id}>
-                    <div className="report-top">
-                      <span className="tag">{r.status}</span>
-                      <time>
-                        {new Date(r.created_at).toLocaleDateString("ja-JP")}
-                      </time>
-                    </div>
-                    <h3>
-                      {r.kind} ·{" "}
-                      {
-                        properties.find((p) => p.id === r.property_id)
-                          ?.property_number
-                      }
-                    </h3>
-                    <p className="body">{r.body}</p>
-                  </article>
-                ))}
-              </section>
+                busy={busy}
+                onPost={(kind, propertyId, body) => {
+                  if (kind === "その他お問い合わせ")
+                    return propertyId
+                      ? postMessage(
+                          { kind: "お問い合わせ", workKind: "", body },
+                          propertyId,
+                        )
+                      : postGeneralInquiry(body);
+                  return postMessage(
+                    { kind: "作業依頼", workKind: kind, body },
+                    propertyId,
+                  );
+                }}
+                onOpenInquiry={(message) => {
+                  clearReportFocus();
+                  setFocusedInboxEntry({
+                    type: "message",
+                    id: message.id,
+                    propertyId: message.property_id,
+                  });
+                  setSelected(message.property_id);
+                  setTab("timeline");
+                }}
+              />
             )}
             {tab === "properties" && profile.role === "admin" && (
               <section className="panel">

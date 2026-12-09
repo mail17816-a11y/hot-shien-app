@@ -12,7 +12,7 @@
 
 ```powershell
 npx --yes --cache .npm-cache supabase@2.121.0 login
-npx --yes --cache .npm-cache supabase@2.121.0 functions deploy admin-users --project-ref bwydtrphjvfiufhqxhzj --no-verify-jwt --use-api
+npx --yes --cache .npm-cache supabase@2.121.0 functions deploy admin-users --project-ref xwylniixzitobywshjar --no-verify-jwt --use-api
 ```
 
 関数は `supabase/functions/admin-users/` のindex.ts、handler.ts、deno.jsonで構成します。Supabaseの組み込み `SUPABASE_URL` と `SUPABASE_SERVICE_ROLE_KEY` をサーバー内で使います。秘密キーをVercelのVITE_変数やソースコードへ追加しないでください。
