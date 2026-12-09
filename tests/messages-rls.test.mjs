@@ -395,7 +395,7 @@ test("メッセージの権限をPostgreSQLのRLSで検証する", async (t) => 
         await db.exec(
           await readFile(
             new URL(
-              "../supabase/migrations/20261209051301_property_inquiry_replies.sql",
+              "../supabase/migrations/20261209052303_property_inquiry_replies.sql",
               import.meta.url,
             ),
             "utf8",
