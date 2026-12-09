@@ -103,6 +103,37 @@ function downloadBillingCsv({
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 const lastScreenKey = "palette-link:last-screen";
+const screenHistoryKey = "paletteLinkScreen";
+
+type ScreenHistoryEntry = {
+  userId: string;
+  series: string;
+  position: number;
+  tab: string;
+};
+
+function storedScreenEntry(userId: string): ScreenHistoryEntry | undefined {
+  const entry = window.history.state?.[screenHistoryKey];
+  if (
+    entry?.userId === userId &&
+    typeof entry.series === "string" &&
+    Number.isSafeInteger(entry.position) &&
+    entry.position >= 0 &&
+    typeof entry.tab === "string"
+  )
+    return entry;
+}
+
+function writeScreenEntry(
+  entry: ScreenHistoryEntry,
+  mode: "push" | "replace",
+  hash = window.location.hash,
+) {
+  const state = { ...window.history.state, [screenHistoryKey]: entry };
+  const url = window.location.pathname + window.location.search + hash;
+  if (mode === "push") window.history.pushState(state, "", url);
+  else window.history.replaceState(state, "", url);
+}
 
 function screensFor(role?: Profile["role"]) {
   return [
@@ -175,6 +206,8 @@ export default function App() {
   const [focusedInboxEntry, setFocusedInboxEntry] =
     useState<InboxTarget | null>(null);
   const lastReportHash = useRef("");
+  const screenHistory = useRef<ScreenHistoryEntry | undefined>(undefined);
+  const revertingScreen = useRef(false);
   const [inspectionSubjects, setInspectionSubjects] = useState<
     InspectionSubject[]
   >([]);
@@ -257,7 +290,14 @@ export default function App() {
         } catch {
           // Navigation works in memory even if storage is unavailable.
         }
+        window.history.replaceState(
+          { ...window.history.state, [screenHistoryKey]: null },
+          "",
+          window.location.pathname + window.location.search,
+        );
       }
+      screenHistory.current = undefined;
+      revertingScreen.current = false;
       generation.current++;
       setBusy(false);
       setError("");
@@ -292,7 +332,12 @@ export default function App() {
       setInvoiceLines([]);
       setBillingCustomer("");
       setMessagesReady(false);
-      setTab(nextSession ? rememberedScreen(nextSession.user.id) : "timeline");
+      const userId = nextSession?.user.id;
+      setTab(
+        userId
+          ? (storedScreenEntry(userId)?.tab ?? rememberedScreen(userId))
+          : "timeline",
+      );
       setSelected("");
     });
     return () => {
@@ -306,6 +351,23 @@ export default function App() {
       !screensFor(profile.role).some(([key]) => key === tab)
     )
       return;
+    if (!screenHistory.current) {
+      const entry = storedScreenEntry(profile.id) ?? {
+        userId: profile.id,
+        series: crypto.randomUUID?.() ?? `${Date.now()}-${Math.random()}`,
+        position: 0,
+        tab,
+      };
+      screenHistory.current = { ...entry, tab };
+      writeScreenEntry(screenHistory.current, "replace");
+    } else if (
+      !screensFor(profile.role).some(
+        ([key]) => key === screenHistory.current?.tab,
+      )
+    ) {
+      screenHistory.current = { ...screenHistory.current, tab };
+      writeScreenEntry(screenHistory.current, "replace");
+    }
     try {
       sessionStorage.setItem(
         lastScreenKey,
@@ -316,12 +378,75 @@ export default function App() {
     }
   }, [profile, session?.user.id, tab]);
 
+  useEffect(() => {
+    if (!profile || profile.id !== session?.user.id) return;
+    const userId = profile.id;
+    function restoreScreen() {
+      const current = screenHistory.current;
+      if (revertingScreen.current) {
+        revertingScreen.current = false;
+        return;
+      }
+      const target = storedScreenEntry(userId);
+      if (!current || !target || target.series !== current.series) return;
+      if (target.position === current.position) return;
+      if (monthlyWorking || !confirmReportNavigation()) {
+        revertingScreen.current = true;
+        window.history.go(current.position - target.position);
+        return;
+      }
+      const nextTab = screensFor(profile?.role).some(
+        ([key]) => key === target.tab,
+      )
+        ? target.tab
+        : "timeline";
+      screenHistory.current = { ...target, tab: nextTab };
+      if (nextTab !== target.tab)
+        writeScreenEntry(screenHistory.current, "replace");
+      const hash = window.location.hash;
+      const report =
+        nextTab === "timeline" && hash.startsWith("#report-")
+          ? reports.find((row) => row.id === hash.slice(8))
+          : undefined;
+      lastReportHash.current = report ? hash : "";
+      if (report) setSelected(report.property_id);
+      setFocusedReportId(report?.id ?? "");
+      setFocusedInboxEntry(null);
+      setTab(nextTab);
+    }
+    window.addEventListener("popstate", restoreScreen);
+    return () => window.removeEventListener("popstate", restoreScreen);
+  }, [
+    profile,
+    session?.user.id,
+    monthlyWorking,
+    reports,
+    confirmReportNavigation,
+  ]);
+
+  function navigateScreen(nextTab: string, reportId?: string) {
+    const current = screenHistory.current;
+    const hash = reportId ? `#report-${reportId}` : "";
+    if (current && (current.tab !== nextTab || window.location.hash !== hash)) {
+      screenHistory.current = {
+        ...current,
+        tab: nextTab,
+        position: current.position + 1,
+      };
+      writeScreenEntry(screenHistory.current, "push", hash);
+    }
+    lastReportHash.current = hash;
+    setFocusedReportId(reportId ?? "");
+    setFocusedInboxEntry(null);
+    setTab(nextTab);
+  }
+
   function clearReportFocus() {
     setFocusedReportId("");
     setFocusedInboxEntry(null);
     if (window.location.hash.startsWith("#report-")) {
       window.history.replaceState(
-        null,
+        window.history.state,
         "",
         window.location.pathname + window.location.search,
       );
@@ -331,15 +456,12 @@ export default function App() {
   function openReport(id: string) {
     const report = reports.find((row) => row.id === id);
     if (!report || !confirmReportNavigation()) return;
-    setFocusedInboxEntry(null);
-    setTab("timeline");
+    navigateScreen("timeline", id);
     setSelected(report.property_id);
-    setFocusedReportId(id);
-    window.history.replaceState(null, "", `#report-${id}`);
-    lastReportHash.current = window.location.hash;
   }
   useEffect(() => {
     function followReportLink() {
+      if (revertingScreen.current) return;
       const hash = window.location.hash;
       if (!hash.startsWith("#report-") || hash === lastReportHash.current)
         return;
@@ -348,13 +470,26 @@ export default function App() {
       if (!report) return;
       if (!confirmReportNavigation()) {
         window.history.replaceState(
-          null,
+          window.history.state,
           "",
           window.location.pathname +
             window.location.search +
             lastReportHash.current,
         );
         return;
+      }
+      const current = screenHistory.current;
+      if (current) {
+        const stored = storedScreenEntry(current.userId);
+        screenHistory.current = {
+          ...current,
+          tab: "timeline",
+          position:
+            stored?.series === current.series
+              ? stored.position
+              : current.position + 1,
+        };
+        writeScreenEntry(screenHistory.current, "replace");
       }
       setTab("timeline");
       setSelected(report.property_id);
@@ -828,12 +963,11 @@ export default function App() {
   }
   function editReport(report: Report) {
     if (!confirmReportNavigation()) return;
-    clearReportFocus();
+    navigateScreen("report");
     setSelected(report.property_id);
     setEditingReportId(report.id);
     setReportPreset(null);
     setReportEditorOpen(true);
-    setTab("report");
   }
   function startScheduledReport(
     propertyId: string,
@@ -841,13 +975,12 @@ export default function App() {
     date: string,
   ) {
     if (!confirmReportNavigation()) return;
-    clearReportFocus();
+    navigateScreen("report");
     setSelected(propertyId);
     setEditingReportId("");
     setReportPreset({ kind, date });
     setReportFormVersion((old) => old + 1);
     setReportEditorOpen(true);
-    setTab("report");
   }
   async function saveStructuredReport(
     data: ReportSave,
@@ -941,11 +1074,8 @@ export default function App() {
       setReportEditorOpen(false);
       setReportFormVersion((old) => old + 1);
       if (data.publication_status === "published") {
-        setTab("timeline");
+        navigateScreen("timeline", id);
         setSelected(data.property_id);
-        setFocusedReportId(id);
-        window.history.replaceState(null, "", `#report-${id}`);
-        lastReportHash.current = window.location.hash;
       }
     });
   }
@@ -1119,8 +1249,7 @@ export default function App() {
               disabled={tab === "monthly-billing" && monthlyWorking}
               onClick={() => {
                 if (tab !== key && !confirmReportNavigation()) return;
-                clearReportFocus();
-                setTab(key);
+                navigateScreen(key);
               }}
               key={key}
             >
@@ -1408,10 +1537,9 @@ export default function App() {
                 onInquiryReply={(id, body) => postGeneralInquiry(body, id)}
                 onStatus={changeStatus}
                 onOpen={(target) => {
-                  clearReportFocus();
+                  navigateScreen("timeline");
                   setFocusedInboxEntry(target);
                   setSelected(target.propertyId);
-                  setTab("timeline");
                 }}
               />
             )}
@@ -1441,14 +1569,13 @@ export default function App() {
                   );
                 }}
                 onOpenInquiry={(message) => {
-                  clearReportFocus();
+                  navigateScreen("timeline");
                   setFocusedInboxEntry({
                     type: "message",
                     id: message.id,
                     propertyId: message.property_id,
                   });
                   setSelected(message.property_id);
-                  setTab("timeline");
                 }}
               />
             )}
@@ -1565,7 +1692,7 @@ export default function App() {
                       setBillingCustomer(id);
                       setIndividualBillingMonth(billingMonth);
                       setBillingSection("invoices");
-                      setTab("billing");
+                      navigateScreen("billing");
                     }}
                   />
                 )}
@@ -1612,7 +1739,7 @@ export default function App() {
                     setBillingCustomer(id);
                     setIndividualBillingMonth(undefined);
                     setBillingSection("contract");
-                    setTab("billing");
+                    navigateScreen("billing");
                   }}
                 />
               </section>
