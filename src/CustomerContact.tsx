@@ -6,6 +6,7 @@ import {
   type InquiryReply,
 } from "./GeneralInquiry";
 import type { Message, Property, WorkRequest } from "./Timeline";
+import { handlingStatus } from "./contactStatus";
 
 export default function CustomerContact({
   properties,
@@ -113,7 +114,7 @@ export default function CustomerContact({
       {requests.map((request) => (
         <article className="panel" key={request.id}>
           <div className="report-top">
-            <span className="tag">{request.status}</span>
+            <span className="tag">{handlingStatus(request.status)}</span>
             <InquiryTime date={request.created_at} />
           </div>
           <h3>

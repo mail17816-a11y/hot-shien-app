@@ -628,6 +628,17 @@ fieldset {
 .inbox-table button {
   white-space: nowrap;
 }
+.contact-inbox-table {
+  min-width: 920px;
+}
+.contact-inbox-table td:nth-child(6) {
+  white-space: nowrap;
+}
+.contact-inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
 .inbox-filters {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }

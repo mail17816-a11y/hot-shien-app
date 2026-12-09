@@ -28,6 +28,7 @@ import type {
 } from "./ExpenseCorrectionHistory";
 import UserManagement, { type UserOperation } from "./UserManagement";
 import RequestInbox from "./RequestInbox";
+import type { ContactKind } from "./contactStatus";
 import CustomerContact from "./CustomerContact";
 import type { GeneralInquiry, InquiryReply } from "./GeneralInquiry";
 import type { InboxTarget } from "./feed";
@@ -534,40 +535,31 @@ export default function App() {
         : "timeline",
     );
     setProfile(p.data);
-    const [propertyData, reportRows, c, m, inquiryData] = await Promise.all([
-      allRows<Property>("properties", "property_number"),
-      allRows<Report>("reports", "created_at", false),
-      db
-        .from("work_requests")
-        .select("*")
-        .order("created_at", { ascending: false }),
-      db
-        .from("property_messages")
-        .select("*")
-        .order("created_at", { ascending: true }),
-      Promise.all([
-        allRows<GeneralInquiry>("general_inquiries", "created_at", false),
-        allRows<InquiryReply>("general_inquiry_replies", "created_at"),
-      ])
-        .then(([inquiries, replies]) => ({ inquiries, replies }))
-        .catch((error) => {
+    const [propertyData, reportRows, requestRows, messageRows, inquiryData] =
+      await Promise.all([
+        allRows<Property>("properties", "property_number"),
+        allRows<Report>("reports", "created_at", false),
+        allRows<Request>("work_requests", "created_at", false),
+        allRows<Message>("property_messages", "created_at").catch((error) => {
           if (["PGRST205", "42P01"].includes(error?.code)) return null;
           throw error;
         }),
-    ]);
+        Promise.all([
+          allRows<GeneralInquiry>("general_inquiries", "created_at", false),
+          allRows<InquiryReply>("general_inquiry_replies", "created_at"),
+        ])
+          .then(([inquiries, replies]) => ({ inquiries, replies }))
+          .catch((error) => {
+            if (["PGRST205", "42P01"].includes(error?.code)) return null;
+            throw error;
+          }),
+      ]);
     if (version !== generation.current) return;
-    if (c.error) throw c.error;
     setProperties(propertyData);
-    setRequests(c.data);
+    setRequests(requestRows);
+    setMessages(messageRows ?? []);
+    setMessagesReady(messageRows !== null);
     setGeneralInquiries(inquiryData);
-    if (m.error) {
-      setMessages([]);
-      setMessagesReady(false);
-      if (!["PGRST205", "42P01"].includes(m.error.code)) throw m.error;
-    } else {
-      setMessages(m.data);
-      setMessagesReady(true);
-    }
     const hydrated = await Promise.all(
       reportRows.map(async (r: Report) => {
         if (p.data.role === "customer" || !r.photo_paths.length)
@@ -1131,12 +1123,32 @@ export default function App() {
       if (result.error) throw result.error;
     });
   }
-  async function changeStatus(id: string, status: string) {
+  async function changeContactStatus(
+    kind: ContactKind,
+    id: string,
+    status: string,
+  ) {
     await action(async () => {
+      const table = {
+        request: "work_requests",
+        message: "property_messages",
+        inquiry: "general_inquiries",
+      }[kind];
       const result = await db!
-        .from("work_requests")
-        .update({ status })
-        .eq("id", id);
+        .from(table)
+        .update(kind === "request" ? { status } : { handling_status: status })
+        .eq("id", id)
+        .select("id")
+        .single();
+      if (result.error) throw result.error;
+    });
+  }
+  function redactContact(kind: ContactKind | "inquiry-reply", id: string) {
+    return action(async () => {
+      const result = await db!.rpc("redact_customer_contact", {
+        p_kind: kind,
+        p_id: id,
+      });
       if (result.error) throw result.error;
     });
   }
@@ -1411,7 +1423,9 @@ export default function App() {
                 busy={busy}
                 messagesReady={messagesReady}
                 onPost={postMessage}
-                onStatus={changeStatus}
+                onStatus={(id, status) =>
+                  changeContactStatus("request", id, status)
+                }
               />
             )}
             {tab === "customer-reports" && profile.role === "customer" && (
@@ -1535,7 +1549,8 @@ export default function App() {
                 inquiries={generalInquiries?.inquiries ?? []}
                 inquiryReplies={generalInquiries?.replies ?? []}
                 onInquiryReply={(id, body) => postGeneralInquiry(body, id)}
-                onStatus={changeStatus}
+                onStatus={changeContactStatus}
+                onRedact={profile.role === "admin" ? redactContact : undefined}
                 onOpen={(target) => {
                   navigateScreen("timeline");
                   setFocusedInboxEntry(target);
