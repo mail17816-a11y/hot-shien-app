@@ -96,6 +96,20 @@ try:
         page.get_by_label('対象の物件').select_option(label='SAMPLE-P1')
         expect(page.get_by_text('巡回を実施しました。', exact=True)).to_have_count(0)
         print('customer draft isolation PASS', flush=True)
+        page.get_by_role('navigation').get_by_role('button', name='ご依頼・お問い合わせ', exact=True).click()
+        expect(page.get_by_role('heading', name='ご依頼・お問い合わせ', exact=True)).to_be_visible()
+        page.evaluate("""() => {
+            const key = Object.keys(localStorage).find((entry) => entry.endsWith('-auth-token'));
+            if (!key) throw new Error('Missing fixture session');
+            const channel = new BroadcastChannel(key);
+            channel.postMessage({ event: 'SIGNED_IN', session: JSON.parse(localStorage.getItem(key)) });
+            channel.close();
+        }""")
+        page.wait_for_timeout(250)
+        expect(page.get_by_role('heading', name='ご依頼・お問い合わせ', exact=True)).to_be_visible()
+        page.reload()
+        expect(page.get_by_role('heading', name='ご依頼・お問い合わせ', exact=True)).to_be_visible()
+        print('same-account auth notification and reload preserve navigation PASS', flush=True)
         logout()
         login('worker')
         page.get_by_role('navigation').get_by_role('button', name='作業報告を登録', exact=True).click()

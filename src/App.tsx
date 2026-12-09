@@ -100,8 +100,54 @@ function downloadBillingCsv({
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
+const lastScreenKey = "palette-link:last-screen";
+
+function screensFor(role?: Profile["role"]) {
+  return [
+    ["timeline", "コミュニケーション"],
+    ...(role === "customer"
+      ? [
+          ["customer-reports", "作業報告"],
+          ["customer-invoices", "請求確認"],
+        ]
+      : []),
+    [
+      "requests",
+      role === "customer" ? "ご依頼・お問い合わせ" : "顧客メッセージ管理",
+    ],
+    ...(role !== "customer"
+      ? [
+          ["schedule", "今月の作業予定"],
+          ["report", "作業報告を登録"],
+        ]
+      : []),
+    ...(role === "admin"
+      ? [
+          ["properties", "物件管理"],
+          ["users", "ユーザー管理"],
+          ["expenses", "実費管理"],
+          ["monthly-billing", "月次請求"],
+          ["billing", "契約・顧客別請求"],
+          ["service-rates", "共通料金表"],
+        ]
+      : []),
+  ];
+}
+
+function rememberedScreen(userId: string) {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(lastScreenKey) ?? "null");
+    return saved?.userId === userId && typeof saved.tab === "string"
+      ? saved.tab
+      : "timeline";
+  } catch {
+    return "timeline";
+  }
+}
+
 export default function App() {
   const generation = useRef(0);
+  const currentSession = useRef<Session | null>(null);
   const renderGeneration = generation.current;
   const [session, setSession] = useState<Session | null>(null),
     [ready, setReady] = useState(false),
@@ -189,20 +235,28 @@ export default function App() {
       setReady(true);
       return;
     }
-    let live = true;
-    db.auth.getSession().then(({ data, error }) => {
-      if (live) {
-        setSession(data.session);
-        setReady(true);
-        if (error) setError(error.message);
+    const { data } = db.auth.onAuthStateChange((_event, nextSession) => {
+      const previous = currentSession.current;
+      currentSession.current = nextSession;
+      setReady(true);
+      // Refocusing a tab can emit SIGNED_IN for a session already loaded.
+      if (previous?.user.id === nextSession?.user.id) {
+        if (previous?.access_token !== nextSession?.access_token)
+          setSession(nextSession);
+        return;
       }
-    });
-    const { data } = db.auth.onAuthStateChange((_event, s) => {
+      if (previous) {
+        try {
+          sessionStorage.removeItem(lastScreenKey);
+        } catch {
+          // Navigation works in memory even if storage is unavailable.
+        }
+      }
       generation.current++;
       setBusy(false);
       setError("");
       setNotice("");
-      setSession(s);
+      setSession(nextSession);
       setProfile(null);
       setProperties([]);
       setReports([]);
@@ -231,14 +285,30 @@ export default function App() {
       setInvoiceLines([]);
       setBillingCustomer("");
       setMessagesReady(false);
-      setTab("timeline");
+      setTab(nextSession ? rememberedScreen(nextSession.user.id) : "timeline");
       setSelected("");
     });
     return () => {
-      live = false;
       data.subscription.unsubscribe();
     };
   }, []);
+  useEffect(() => {
+    if (
+      !profile ||
+      profile.id !== session?.user.id ||
+      !screensFor(profile.role).some(([key]) => key === tab)
+    )
+      return;
+    try {
+      sessionStorage.setItem(
+        lastScreenKey,
+        JSON.stringify({ userId: profile.id, tab }),
+      );
+    } catch {
+      // Navigation works in memory even if storage is unavailable.
+    }
+  }, [profile, session?.user.id, tab]);
+
   function clearReportFocus() {
     setFocusedReportId("");
     setFocusedInboxEntry(null);
@@ -301,16 +371,26 @@ export default function App() {
     if (p.error) throw p.error;
     if (
       p.data.auth_valid_after &&
-      jwtIssuedAt(session.access_token) <= p.data.auth_valid_after
+      jwtIssuedAt(
+        currentSession.current?.access_token ?? session.access_token,
+      ) <= p.data.auth_valid_after
     ) {
       setError("アカウント情報が更新されました。ログインし直してください。");
       await db.auth.signOut({ scope: "local" });
       return;
     }
-    if (!p.data.active)
+    if (!p.data.active) {
+      setProfile(null);
       throw new Error(
         "このアカウントは停止されています。管理者にお問い合わせください。",
       );
+    }
+    const availableScreens = screensFor(p.data.role);
+    setTab((previous) =>
+      availableScreens.some(([key]) => key === previous)
+        ? previous
+        : "timeline",
+    );
     setProfile(p.data);
     const [propertyData, reportRows, c, m] = await Promise.all([
       allRows<Property>("properties", "property_number"),
@@ -995,37 +1075,7 @@ export default function App() {
         </div>
         <span className="eyebrow">物件定期巡回管理</span>
         <ScreenNavigation screen={tab}>
-          {[
-            ["timeline", "コミュニケーション"],
-            ...(profile?.role === "customer"
-              ? [
-                  ["customer-reports", "作業報告"],
-                  ["customer-invoices", "請求確認"],
-                ]
-              : []),
-            [
-              "requests",
-              profile?.role === "customer"
-                ? "追加作業の依頼"
-                : "顧客メッセージ管理",
-            ],
-            ...(profile?.role !== "customer"
-              ? [
-                  ["schedule", "今月の作業予定"],
-                  ["report", "作業報告を登録"],
-                ]
-              : []),
-            ...(profile?.role === "admin"
-              ? [
-                  ["properties", "物件管理"],
-                  ["users", "ユーザー管理"],
-                  ["expenses", "実費管理"],
-                  ["monthly-billing", "月次請求"],
-                  ["billing", "契約・顧客別請求"],
-                  ["service-rates", "共通料金表"],
-                ]
-              : []),
-          ].map(([key, label]) => (
+          {screensFor(profile?.role).map(([key, label]) => (
             <button
               className={tab === key ? "active" : ""}
               aria-current={tab === key ? "page" : undefined}
@@ -1067,29 +1117,7 @@ export default function App() {
             <h1>
               {tab === "timeline"
                 ? "物件のコミュニケーション"
-                : tab === "requests"
-                  ? profile?.role === "customer"
-                    ? "追加作業の依頼"
-                    : "顧客メッセージ管理"
-                  : tab === "schedule"
-                    ? "今月の作業予定"
-                    : tab === "report"
-                      ? "作業報告を登録"
-                      : tab === "properties"
-                        ? "物件管理"
-                        : tab === "expenses"
-                          ? "実費管理"
-                          : tab === "billing"
-                            ? "契約・顧客別請求"
-                            : tab === "monthly-billing"
-                              ? "月次請求"
-                              : tab === "service-rates"
-                                ? "共通料金表"
-                                : tab === "customer-reports"
-                                  ? "作業報告"
-                                  : tab === "customer-invoices"
-                                    ? "請求確認"
-                                    : "ユーザー管理"}
+                : screensFor(profile?.role).find(([key]) => key === tab)?.[1]}
             </h1>
           </div>
           <button
@@ -1397,7 +1425,7 @@ export default function App() {
                 )}
                 <h2>依頼一覧</h2>
                 {!filteredRequests.length && (
-                  <div className="empty">追加作業の依頼はありません。</div>
+                  <div className="empty">ご依頼はありません。</div>
                 )}
                 {filteredRequests.map((r) => (
                   <article className="panel" key={r.id}>
