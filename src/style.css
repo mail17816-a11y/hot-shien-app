@@ -628,6 +628,12 @@ fieldset {
 .inbox-table button {
   white-space: nowrap;
 }
+.inbox-inquiry summary {
+  white-space: nowrap;
+}
+.inbox-inquiry[open] {
+  min-width: 15rem;
+}
 .inbox-body {
   font-size: 12px;
   margin: 0;

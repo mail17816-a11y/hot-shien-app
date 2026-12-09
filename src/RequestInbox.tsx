@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { buildInbox, type InboxTarget } from "./feed";
 import type { Profile, Property, WorkRequest, Message } from "./Timeline";
+import {
+  InquiryReplies,
+  InquiryReplyForm,
+  type GeneralInquiry,
+  type InquiryReply,
+} from "./GeneralInquiry";
 
 export default function RequestInbox({
   requests,
@@ -9,6 +15,9 @@ export default function RequestInbox({
   people,
   busy,
   messagesReady,
+  inquiries,
+  inquiryReplies,
+  onInquiryReply,
   onStatus,
   onOpen,
 }: {
@@ -18,19 +27,37 @@ export default function RequestInbox({
   people: Profile[];
   busy: boolean;
   messagesReady: boolean;
+  inquiries: GeneralInquiry[];
+  inquiryReplies: InquiryReply[];
+  onInquiryReply: (id: string, body: string) => Promise<boolean>;
   onStatus: (id: string, status: string) => Promise<void>;
   onOpen: (target: InboxTarget) => void;
 }) {
   const [propertyId, setPropertyId] = useState("");
   const [category, setCategory] = useState("");
-  const entries = buildInbox(requests, messages).filter(
-    (entry) =>
-      (!propertyId || entry.data.property_id === propertyId) &&
-      (!category ||
-        (entry.type === "request"
-          ? category === "request"
-          : entry.data.kind === category)),
-  );
+  const entries = [
+    ...buildInbox(requests, messages),
+    ...inquiries.map((inquiry) => ({
+      type: "inquiry" as const,
+      data: inquiry,
+    })),
+  ]
+    .filter((entry) => {
+      const target = entry.type === "inquiry" ? "none" : entry.data.property_id;
+      const kind =
+        entry.type === "request"
+          ? "request"
+          : entry.type === "inquiry"
+            ? "お問い合わせ"
+            : entry.data.kind;
+      return (
+        (!propertyId || target === propertyId) &&
+        (!category || kind === category)
+      );
+    })
+    .sort(
+      (a, b) => Date.parse(b.data.created_at) - Date.parse(a.data.created_at),
+    );
   const formatDate = (date: string) =>
     new Intl.DateTimeFormat("ja-JP", {
       timeZone: "Asia/Tokyo",
@@ -43,7 +70,7 @@ export default function RequestInbox({
         <div>
           <h2>顧客からの連絡一覧</h2>
           <small>
-            全物件の作業依頼・お問い合わせ・メッセージを新しい順に表示します。
+            作業依頼・お問い合わせ・メッセージを新しい順に表示します。
           </small>
         </div>
         <span>{entries.length}件</span>
@@ -55,7 +82,8 @@ export default function RequestInbox({
             value={propertyId}
             onChange={(event) => setPropertyId(event.target.value)}
           >
-            <option value="">すべての物件</option>
+            <option value="">指定の有無を問わない</option>
+            <option value="none">物件指定なし</option>
             {properties.map((property) => (
               <option value={property.id} key={property.id}>
                 {property.property_number}
@@ -106,6 +134,44 @@ export default function RequestInbox({
             </thead>
             <tbody>
               {entries.map((entry) => {
+                if (entry.type === "inquiry") {
+                  const inquiry = entry.data;
+                  const customerNumber =
+                    people.find((person) => person.id === inquiry.customer_id)
+                      ?.customer_number || "顧客";
+                  const replies = inquiryReplies.filter(
+                    (reply) => reply.inquiry_id === inquiry.id,
+                  );
+                  return (
+                    <tr key={`inquiry:${inquiry.id}`}>
+                      <td>
+                        <time dateTime={inquiry.created_at}>
+                          {formatDate(inquiry.created_at)}
+                        </time>
+                      </td>
+                      <td>{customerNumber}</td>
+                      <td>物件指定なし</td>
+                      <td>その他お問い合わせ</td>
+                      <td>
+                        <p className="inbox-body" title={inquiry.body}>
+                          {inquiry.body}
+                        </p>
+                      </td>
+                      <td>{replies.length > 0 ? "返信済み" : "未返信"}</td>
+                      <td>
+                        <details className="inbox-inquiry">
+                          <summary>確認・返信</summary>
+                          <p className="body">{inquiry.body}</p>
+                          <InquiryReplies replies={replies} />
+                          <InquiryReplyForm
+                            busy={busy}
+                            onReply={(body) => onInquiryReply(inquiry.id, body)}
+                          />
+                        </details>
+                      </td>
+                    </tr>
+                  );
+                }
                 const row = entry.data;
                 const customerId =
                   entry.type === "request"
