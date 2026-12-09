@@ -628,11 +628,13 @@ fieldset {
 .inbox-table button {
   white-space: nowrap;
 }
-.inbox-inquiry summary {
-  white-space: nowrap;
+.inbox-filters {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
-.inbox-inquiry[open] {
-  min-width: 15rem;
+@media (max-width: 760px) {
+  .inbox-filters {
+    grid-template-columns: 1fr;
+  }
 }
 .inbox-body {
   font-size: 12px;
@@ -750,6 +752,20 @@ fieldset {
 .report-preview-dialog {
   width: min(680px, calc(100vw - 32px));
   overflow-wrap: anywhere;
+}
+.inbox-reply-dialog .section-title {
+  align-items: flex-start;
+}
+.inbox-reply-dialog .section-title button {
+  flex-shrink: 0;
+}
+.inbox-reply-dialog section {
+  border-top: 1px solid #e5eae2;
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.inbox-reply-dialog h3 {
+  margin-top: 0;
 }
 .bulk-billing-review details {
   margin-block: 12px;

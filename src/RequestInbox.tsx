@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buildInbox, type InboxTarget } from "./feed";
 import type { Profile, Property, WorkRequest, Message } from "./Timeline";
 import {
   InquiryReplies,
   InquiryReplyForm,
+  InquiryTime,
   type GeneralInquiry,
   type InquiryReply,
 } from "./GeneralInquiry";
@@ -35,6 +36,23 @@ export default function RequestInbox({
 }) {
   const [propertyId, setPropertyId] = useState("");
   const [category, setCategory] = useState("");
+  const [customerSearch, setCustomerSearch] = useState("");
+  const [openInquiryId, setOpenInquiryId] = useState("");
+  const replyDialog = useRef<HTMLDialogElement>(null);
+  const openInquiry = inquiries.find((inquiry) => inquiry.id === openInquiryId);
+  const openReplies = inquiryReplies.filter(
+    (reply) => reply.inquiry_id === openInquiryId,
+  );
+  const customerNumbers = new Map(
+    people.map((person) => [person.id, person.customer_number]),
+  );
+  const customerQuery = customerSearch.trim().toLowerCase();
+
+  useEffect(() => {
+    const dialog = replyDialog.current;
+    if (openInquiryId && !dialog?.open) dialog?.showModal();
+  }, [openInquiryId]);
+
   const entries = [
     ...buildInbox(requests, messages),
     ...inquiries.map((inquiry) => ({
@@ -42,7 +60,15 @@ export default function RequestInbox({
       data: inquiry,
     })),
   ]
-    .filter((entry) => {
+    .map((entry) => ({
+      entry,
+      customerNumber: customerNumbers.get(
+        entry.type === "message"
+          ? entry.data.author_id
+          : entry.data.customer_id,
+      ),
+    }))
+    .filter(({ entry, customerNumber }) => {
       const target = entry.type === "inquiry" ? "none" : entry.data.property_id;
       const kind =
         entry.type === "request"
@@ -51,12 +77,16 @@ export default function RequestInbox({
             ? "お問い合わせ"
             : entry.data.kind;
       return (
+        (!customerQuery ||
+          customerNumber?.toLowerCase().includes(customerQuery)) &&
         (!propertyId || target === propertyId) &&
         (!category || kind === category)
       );
     })
     .sort(
-      (a, b) => Date.parse(b.data.created_at) - Date.parse(a.data.created_at),
+      (a, b) =>
+        Date.parse(b.entry.data.created_at) -
+        Date.parse(a.entry.data.created_at),
     );
   const formatDate = (date: string) =>
     new Intl.DateTimeFormat("ja-JP", {
@@ -75,7 +105,15 @@ export default function RequestInbox({
         </div>
         <span>{entries.length}件</span>
       </div>
-      <div className="row">
+      <div className="row inbox-filters">
+        <label>
+          顧客番号で絞り込む
+          <input
+            type="search"
+            value={customerSearch}
+            onChange={(event) => setCustomerSearch(event.target.value)}
+          />
+        </label>
         <label>
           物件で絞り込む
           <select
@@ -111,7 +149,7 @@ export default function RequestInbox({
       )}
       {!entries.length ? (
         <div className="empty" role="status">
-          {propertyId || category
+          {customerQuery || propertyId || category
             ? "条件に一致する連絡はありません。"
             : "顧客からの作業依頼・お問い合わせ・メッセージはありません。"}
         </div>
@@ -133,13 +171,11 @@ export default function RequestInbox({
               </tr>
             </thead>
             <tbody>
-              {entries.map((entry) => {
+              {entries.map(({ entry, customerNumber }) => {
+                const customerName = customerNumber || "顧客";
                 if (entry.type === "inquiry") {
                   const inquiry = entry.data;
-                  const customerNumber =
-                    people.find((person) => person.id === inquiry.customer_id)
-                      ?.customer_number || "顧客";
-                  const replies = inquiryReplies.filter(
+                  const hasReplies = inquiryReplies.some(
                     (reply) => reply.inquiry_id === inquiry.id,
                   );
                   return (
@@ -149,7 +185,7 @@ export default function RequestInbox({
                           {formatDate(inquiry.created_at)}
                         </time>
                       </td>
-                      <td>{customerNumber}</td>
+                      <td>{customerName}</td>
                       <td>物件指定なし</td>
                       <td>その他お問い合わせ</td>
                       <td>
@@ -157,29 +193,21 @@ export default function RequestInbox({
                           {inquiry.body}
                         </p>
                       </td>
-                      <td>{replies.length > 0 ? "返信済み" : "未返信"}</td>
+                      <td>{hasReplies ? "返信済み" : "未返信"}</td>
                       <td>
-                        <details className="inbox-inquiry">
-                          <summary>確認・返信</summary>
-                          <p className="body">{inquiry.body}</p>
-                          <InquiryReplies replies={replies} />
-                          <InquiryReplyForm
-                            busy={busy}
-                            onReply={(body) => onInquiryReply(inquiry.id, body)}
-                          />
-                        </details>
+                        <button
+                          className="quiet"
+                          aria-haspopup="dialog"
+                          aria-label={`${customerName}・${formatDate(inquiry.created_at)}のお問い合わせを確認・返信`}
+                          onClick={() => setOpenInquiryId(inquiry.id)}
+                        >
+                          確認・返信
+                        </button>
                       </td>
                     </tr>
                   );
                 }
                 const row = entry.data;
-                const customerId =
-                  entry.type === "request"
-                    ? entry.data.customer_id
-                    : entry.data.author_id;
-                const customerName =
-                  people.find((person) => person.id === customerId)
-                    ?.customer_number || "顧客";
                 const property = properties.find(
                   (property) => property.id === row.property_id,
                 );
@@ -244,6 +272,51 @@ export default function RequestInbox({
           </table>
         </div>
       )}
+      <dialog
+        ref={replyDialog}
+        className="report-preview-dialog inbox-reply-dialog"
+        aria-labelledby="inbox-reply-title"
+        onCancel={(event) => {
+          if (busy) event.preventDefault();
+        }}
+        onClose={() => setOpenInquiryId("")}
+      >
+        {openInquiry && (
+          <>
+            <div className="section-title">
+              <h2 id="inbox-reply-title">お問い合わせの確認・返信</h2>
+              <button
+                className="quiet"
+                disabled={busy}
+                onClick={() => replyDialog.current?.close()}
+              >
+                閉じる
+              </button>
+            </div>
+            <p className="muted">
+              {customerNumbers.get(openInquiry.customer_id) || "顧客"} ／
+              物件指定なし ／ <InquiryTime date={openInquiry.created_at} />
+            </p>
+            <section>
+              <h3>問い合わせ本文</h3>
+              <p className="body">{openInquiry.body}</p>
+            </section>
+            <section>
+              <h3>返信履歴</h3>
+              {openReplies.length > 0 ? (
+                <InquiryReplies replies={openReplies} />
+              ) : (
+                <p className="muted">返信はまだありません。</p>
+              )}
+            </section>
+            <InquiryReplyForm
+              key={openInquiry.id}
+              busy={busy}
+              onReply={(body) => onInquiryReply(openInquiry.id, body)}
+            />
+          </>
+        )}
+      </dialog>
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import type { FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 
 export type GeneralInquiry = {
   id: string;
@@ -42,11 +42,16 @@ export function InquiryReplyForm({
   busy: boolean;
   onReply: (body: string) => Promise<boolean>;
 }) {
+  const [result, setResult] = useState<"saved" | "failed" | null>(null);
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
     const body = String(new FormData(form).get("reply") ?? "").trim();
-    if (await onReply(body)) form.reset();
+    setResult(null);
+    const saved = await onReply(body);
+    if (saved) form.reset();
+    setResult(saved ? "saved" : "failed");
   }
 
   return (
@@ -55,12 +60,22 @@ export function InquiryReplyForm({
         返信内容
         <textarea
           name="reply"
-          rows={3}
+          rows={5}
           maxLength={5000}
           required
           disabled={busy}
         />
       </label>
+      {result === "saved" && (
+        <p className="success" role="status">
+          返信を送信しました。
+        </p>
+      )}
+      {result === "failed" && (
+        <p className="error" role="alert">
+          返信を送信できませんでした。
+        </p>
+      )}
       <button disabled={busy}>返信を送信</button>
     </form>
   );
