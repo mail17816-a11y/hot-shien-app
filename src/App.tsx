@@ -1381,37 +1381,41 @@ export default function App() {
               <section>
                 {profile.role === "customer" && (
                   <div className="panel">
-                    <h2>作業を依頼する</h2>
+                    <h2>ご連絡フォーム</h2>
                     <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const form = e.currentTarget,
-                          f = new FormData(form);
-                        action(async () => {
-                          const r = await db!.from("work_requests").insert({
-                            property_id: selected,
-                            customer_id: profile.id,
-                            kind: f.get("kind"),
-                            body: f.get("body"),
-                          });
-                          if (r.error) throw r.error;
-                          form.reset();
+                      onSubmit={async (event) => {
+                        event.preventDefault();
+                        const form = event.currentTarget;
+                        const data = new FormData(form);
+                        const kind = String(data.get("kind") ?? "");
+                        const isMessage = kind === "その他メッセージ";
+                        const saved = await postMessage({
+                          kind: isMessage ? kind : "作業依頼",
+                          workKind: isMessage ? "" : kind,
+                          body: String(data.get("body") ?? "").trim(),
                         });
+                        if (saved) form.reset();
                       }}
                     >
                       <p className="muted">
-                        対象の物件を選び、ご希望の作業をお知らせください。
+                        追加作業をご希望の場合は、作業種別および物件番号をお知らせください。
                       </p>
                       <label>
-                        作業種別
+                        連絡種別
                         <select name="kind">
                           <option>除草・清掃</option>
                           <option>郵便物転送</option>
                           <option>その他</option>
+                          <option
+                            value="その他メッセージ"
+                            disabled={!messagesReady}
+                          >
+                            メッセージ
+                          </option>
                         </select>
                       </label>
                       <label>
-                        ご依頼内容
+                        内容
                         <textarea
                           name="body"
                           rows={3}
@@ -1419,7 +1423,7 @@ export default function App() {
                           required
                         />
                       </label>
-                      <button disabled={busy || !selected}>依頼を送信</button>
+                      <button disabled={busy || !selected}>送信</button>
                     </form>
                   </div>
                 )}
