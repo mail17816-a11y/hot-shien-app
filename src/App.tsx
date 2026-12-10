@@ -13,7 +13,17 @@ import ReportEditor from "./ReportEditor";
 import PropertyRegistration from "./PropertyRegistration";
 import { CustomerInvoiceList, CustomerReportList } from "./CustomerLists";
 import PropertyCsvImport from "./PropertyCsvImport";
-import type { PropertyCsvResult, PropertyCsvRow } from "./propertyCsv";
+import {
+  parsePropertyCsv,
+  type PropertyCsvResult,
+  type PropertyCsvRow,
+} from "./propertyCsv";
+import {
+  parseWorkPlanCsv,
+  type WorkPlanCsvResult,
+  type WorkPlanCsvRow,
+  type WorkPlanVersion,
+} from "./workPlanCsv";
 import type { RegistrationResult } from "./IdentifierField";
 import type {
   InspectionSubject,
@@ -250,6 +260,9 @@ export default function App() {
   const [scheduleMonths, setScheduleMonths] = useState<ServiceScheduleMonth[]>(
     [],
   );
+  const [workPlanVersions, setWorkPlanVersions] = useState<WorkPlanVersion[]>(
+    [],
+  );
   const [serviceRates, setServiceRates] = useState<ServiceRate[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [invoiceLines, setInvoiceLines] = useState<InvoiceLine[]>([]);
@@ -328,6 +341,7 @@ export default function App() {
       lastReportHash.current = "";
       setContracts([]);
       setScheduleMonths([]);
+      setWorkPlanVersions([]);
       setServiceRates([]);
       setInvoices([]);
       setInvoiceLines([]);
@@ -579,6 +593,7 @@ export default function App() {
     const [
       contractRows,
       scheduleRows,
+      workPlanRows,
       rateRows,
       invoiceRows,
       lineRows,
@@ -599,6 +614,14 @@ export default function App() {
             "period",
             true,
             ["contract_id"],
+          )
+        : [],
+      p.data.role === "admin"
+        ? allRows<WorkPlanVersion>(
+            "property_work_plan_versions",
+            "effective_from",
+            false,
+            ["property_id", "customer_id"],
           )
         : [],
       p.data.role === "admin"
@@ -623,6 +646,7 @@ export default function App() {
     if (version !== generation.current) return;
     setContracts(contractRows);
     setScheduleMonths(scheduleRows);
+    setWorkPlanVersions(workPlanRows);
     setServiceRates(rateRows);
     setInvoices(invoiceRows);
     setInvoiceLines(lineRows);
@@ -877,6 +901,17 @@ export default function App() {
         throw result.error;
       }
       imported = result.data as PropertyCsvResult[];
+    });
+    return operationGeneration === generation.current ? imported : null;
+  }
+
+  async function importWorkPlanCsv(rows: WorkPlanCsvRow[]) {
+    const operationGeneration = generation.current;
+    let imported: WorkPlanCsvResult[] | null = null;
+    await action(async () => {
+      const result = await db!.rpc("import_work_plan_csv", { p_rows: rows });
+      if (result.error) throw result.error;
+      imported = result.data as WorkPlanCsvResult[];
     });
     return operationGeneration === generation.current ? imported : null;
   }
@@ -1616,7 +1651,17 @@ export default function App() {
                   onSuggest={() => suggestIdentifier("property")}
                   onSave={saveProperty}
                 />
-                <PropertyCsvImport busy={busy} onImport={importPropertyCsv} />
+                <PropertyCsvImport
+                  busy={busy}
+                  onImport={importPropertyCsv}
+                  parse={parsePropertyCsv}
+                />
+                <PropertyCsvImport
+                  busy={busy}
+                  onImport={importWorkPlanCsv}
+                  parse={parseWorkPlanCsv}
+                  workPlan
+                />
                 <label>
                   物件を検索
                   <input
@@ -1742,6 +1787,7 @@ export default function App() {
                 properties={properties}
                 contracts={contracts}
                 scheduleMonths={scheduleMonths}
+                workPlanVersions={workPlanVersions}
                 invoices={invoices}
                 lines={invoiceLines}
                 invoiceCorrections={invoiceCorrections}

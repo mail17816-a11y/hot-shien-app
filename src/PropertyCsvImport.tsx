@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  parsePropertyCsv,
   propertyCsvMaxBytes,
   type PropertyCsvResult,
   type PropertyCsvRow,
@@ -13,30 +12,37 @@ const resultLabels = {
   skipped: "スキップ",
 } as const;
 
-export default function PropertyCsvImport({
+export default function PropertyCsvImport<
+  Row extends PropertyCsvRow,
+  Result extends PropertyCsvResult,
+>({
   busy,
   onImport,
+  parse,
+  workPlan = false,
 }: {
   busy: boolean;
-  onImport: (rows: PropertyCsvRow[]) => Promise<PropertyCsvResult[] | null>;
+  onImport: (rows: Row[]) => Promise<Result[] | null>;
+  parse: (text: string) => { rows: Row[]; skipped: Result[] };
+  workPlan?: boolean;
 }) {
-  const [file, setFile] = useState<ReturnType<typeof parsePropertyCsv> | null>(
-    null,
-  );
-  const [results, setResults] = useState<PropertyCsvResult[] | null>(null);
+  const [file, setFile] = useState<ReturnType<typeof parse> | null>(null);
+  const [results, setResults] = useState<Result[] | null>(null);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState("");
 
   const displayed = results ?? file?.skipped ?? [];
   const counts = { created: 0, updated: 0, unchanged: 0, skipped: 0 };
   for (const row of displayed) counts[row.status]++;
+  const name = workPlan ? "作業予定CSV" : "物件CSV";
 
   return (
     <details className="property-registration">
-      <summary>物件CSVの取り込み</summary>
+      <summary>{name}の取り込み</summary>
       <p className="muted">
-        顧客アカウントを先に作成し、Patch-workから出力した物件CSVを選びます。
-        登録済み物件は、CSVの顧客番号に基づいて紐付け先を更新します。
+        {workPlan
+          ? "顧客・物件をWebに登録してから、Patch-workの作業予定CSVを取り込みます。適用開始月から毎年同じ予定が使われます。"
+          : "顧客アカウントを先に作成し、Patch-workから出力した物件CSVを選びます。登録済み物件は、CSVの顧客番号に基づいて紐付け先を更新します。"}
       </p>
       <form
         onSubmit={async (event) => {
@@ -52,7 +58,7 @@ export default function PropertyCsvImport({
         }}
       >
         <label>
-          物件CSV
+          {name}
           <input
             type="file"
             accept=".csv,text/csv"
@@ -70,7 +76,7 @@ export default function PropertyCsvImport({
               }
               setReading(true);
               try {
-                setFile(parsePropertyCsv(await selected.text()));
+                setFile(parse(await selected.text()));
               } catch (error) {
                 setError(
                   error instanceof Error
@@ -100,19 +106,21 @@ export default function PropertyCsvImport({
       </form>
       {results && (
         <p role="status">
-          新規登録 {counts.created}件 ／ 紐付け更新 {counts.updated}件 ／
+          {workPlan ? "反映" : "紐付け更新"} {counts.updated}件 ／
+          {!workPlan && <> 新規登録 {counts.created}件 ／ </>}
           変更なし {counts.unchanged}件 ／ スキップ {counts.skipped}件
         </p>
       )}
       {displayed.length > 0 && (
         <div className="inbox-scroll">
           <table className="inbox-table">
-            <caption className="sr-only">物件CSVの行別結果</caption>
+            <caption className="sr-only">{name}の行別結果</caption>
             <thead>
               <tr>
                 <th scope="col">行</th>
                 <th scope="col">顧客番号</th>
                 <th scope="col">物件番号</th>
+                {workPlan && <th scope="col">適用開始月</th>}
                 <th scope="col">結果</th>
                 <th scope="col">理由</th>
               </tr>
@@ -123,7 +131,19 @@ export default function PropertyCsvImport({
                   <td>{row.row_number}</td>
                   <td>{row.customer_number || "—"}</td>
                   <td>{row.property_number || "—"}</td>
-                  <td>{resultLabels[row.status]}</td>
+                  {workPlan && (
+                    <td>
+                      {"effective_from" in row &&
+                      typeof row.effective_from === "string"
+                        ? row.effective_from || "—"
+                        : "—"}
+                    </td>
+                  )}
+                  <td>
+                    {workPlan && row.status === "updated"
+                      ? "反映"
+                      : resultLabels[row.status]}
+                  </td>
                   <td>{row.reason || "—"}</td>
                 </tr>
               ))}

@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
+import { parseWorkPlanCsv } from "../src/workPlanCsv.ts";
 
 test("保存済みの月別予定・公開済み実施報告・共通料金で請求する", async () => {
   const db = new PGlite();
@@ -16,6 +17,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const splitMailMigration = "20261201070643_split_mail_service_rates.sql";
   const renameMailMigration = "20261201071916_rename_mail_image_report.sql";
   const workUnitsMigration = "20261202055800_report_work_units.sql";
+  const workPlanMigration = "20261210032150_patch_work_recurring_schedule.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -81,7 +83,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name.endsWith(".sql") &&
           name !== splitMailMigration &&
           name !== renameMailMigration &&
-          name !== workUnitsMigration,
+          name !== workUnitsMigration &&
+          name !== workPlanMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -579,6 +582,117 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       workSchedule(worker, "2026-12-01"),
       /作業予定を閲覧できません/,
     );
+
+    await db.exec(
+      await readFile(new URL(workPlanMigration, directory), "utf8"),
+    );
+    await db.query("update public.properties set customer_id=$1 where id=$2", [
+      customer,
+      property,
+    ]);
+    await db.query("update public.profiles set active=true where id=$1", [
+      worker,
+    ]);
+    const beforeWorkPlan = await workSchedule(worker, "2026-12-01");
+    const importPlan = (user, rows) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query("select * from public.import_work_plan_csv($1)", [
+              JSON.stringify(rows),
+            ])
+          ).rows,
+      );
+    const { rows: workPlanRows } = parseWorkPlanCsv(
+      "\uFEFFcustomer_number,property_number,effective_from,revision,patrol,mail_photo,mail_forward,light_work_units\r\n" +
+        "CUSTOMER,P1,2027-01,100,000000000000,110000000000,100000000000,2|0|0|0|0|0|0|0|0|0|0|0\r\n",
+    );
+    const [january] = workPlanRows;
+    const february = {
+      ...january,
+      effective_from: "2027-02",
+      revision: "200",
+      row_number: 3,
+      mail_photo: "000000000000",
+      mail_forward: "010000000000",
+      light_work_units: "0|3|0|0|0|0|0|0|0|0|0|0",
+    };
+    await assert.rejects(importPlan(worker, [january]), /管理者権限/);
+    assert.equal(
+      (await importPlan(admin, [{ ...january, customer_number: "OTHER" }]))[0]
+        .status,
+      "skipped",
+    );
+    assert.deepEqual(
+      (await importPlan(admin, [january, february])).map((row) => row.status),
+      ["updated", "updated"],
+    );
+    assert.equal((await importPlan(admin, [january]))[0].status, "unchanged");
+    assert.equal(
+      (await importPlan(admin, [{ ...january, revision: "99" }]))[0].status,
+      "skipped",
+    );
+    await assert.rejects(
+      action(admin, "contract", schedule("patrol")),
+      /Patch-workで更新/,
+    );
+    assert.deepEqual(await workSchedule(worker, "2026-12-01"), beforeWorkPlan);
+    const workCodes = async (date) =>
+      (await workSchedule(worker, date)).map((row) => row.service_code);
+    assert.deepEqual(await workCodes("2027-01-01"), [
+      "light_work",
+      "mail_forward",
+      "mail_photo",
+    ]);
+    assert.deepEqual(await workCodes("2027-02-01"), [
+      "light_work",
+      "mail_forward",
+    ]);
+    assert.deepEqual(await workCodes("2028-02-01"), [
+      "light_work",
+      "mail_forward",
+    ]);
+    assert.match(
+      (await workSchedule(worker, "2027-02-01"))[0].item,
+      /予定 3 単位/,
+    );
+    const candidate = async (date) =>
+      (await bulkPreview(admin, date)).find(
+        (row) => row.customer_id === customer,
+      );
+    assert.equal((await candidate("2027-02-01")).has_work, false);
+    await assert.rejects(
+      invoice("2027-02-01"),
+      /請求対象の契約・実費がありません/,
+    );
+    await db.query(
+      `insert into public.reports(property_id,author_id,kind,body,performed_on,work_status,publication_status,published_at)
+       values ($1,$2,'郵便物転送','検証','2027-02-08','completed','published',now()),
+              ($1,$2,'郵便物画像報告','検証','2027-02-08','completed','published',now())`,
+      [property, worker],
+    );
+    assert.equal((await candidate("2027-02-01")).has_work, true);
+    assert.deepEqual(
+      (await lines(await invoice("2027-02-01"))).map((line) => line.item),
+      ["郵便物転送"],
+    );
+    assert.deepEqual(await lines(december), savedDecember);
+    await db.query("update public.properties set customer_id=$1 where id=$2", [
+      other,
+      property,
+    ]);
+    assert.deepEqual(await workCodes("2027-02-01"), []);
+    assert.equal((await importPlan(admin, [february]))[0].status, "skipped");
+    assert.equal(
+      (await importPlan(admin, [{ ...february, customer_number: "OTHER" }]))[0]
+        .status,
+      "updated",
+    );
+    assert.deepEqual(await workCodes("2027-02-01"), [
+      "light_work",
+      "mail_forward",
+    ]);
   } finally {
     await db.close();
   }

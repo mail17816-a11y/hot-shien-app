@@ -6,8 +6,10 @@ import ExpenseCorrectionHistory, {
 import type { Profile, Property, Report } from "./Timeline";
 import type { Expense } from "./Expenses";
 import { currentServices, services, type ServiceCode } from "./billingServices";
+import type { WorkPlanVersion } from "./workPlanCsv";
 
 const monthsOfYear = Array.from({ length: 12 }, (_, index) => index + 1);
+const noWorkPlanVersions: WorkPlanVersion[] = [];
 
 export type Contract = {
   id: string;
@@ -163,6 +165,7 @@ export default function Billing({
   properties,
   contracts,
   scheduleMonths,
+  workPlanVersions = noWorkPlanVersions,
   invoices,
   lines,
   expenses,
@@ -181,6 +184,7 @@ export default function Billing({
   properties: Property[];
   contracts: Contract[];
   scheduleMonths: ServiceScheduleMonth[];
+  workPlanVersions?: WorkPlanVersion[];
   invoices: Invoice[];
   lines: InvoiceLine[];
   expenses: Expense[];
@@ -217,7 +221,9 @@ export default function Billing({
     (property) => property.customer_id === customerId,
   );
   const ownContracts = contracts.filter(
-    (contract) => contract.customer_id === customerId,
+    (contract) =>
+      contract.customer_id === customerId &&
+      ownProperties.some((property) => property.id === contract.property_id),
   );
   const ownInvoices = invoices.filter(
     (invoice) => invoice.customer_id === customerId,
@@ -248,11 +254,52 @@ export default function Billing({
         report.performed_on.slice(0, 7) <= period &&
         (!expense.billed_at || attached.has(expense.id)),
     );
-  function scheduleForYear(contract: Contract) {
-    return scheduleMonths.filter(
-      (row) =>
-        row.contract_id === contract.id && row.period.startsWith(`${year}-`),
+  function usesWorkPlan(contract: Contract) {
+    return (
+      contract.service_code !== "system" &&
+      workPlanVersions.some(
+        (version) =>
+          version.property_id === contract.property_id &&
+          version.customer_id === contract.customer_id,
+      )
     );
+  }
+
+  function scheduleForMonth(contract: Contract, month: string) {
+    const date = `${month}-01`;
+    const version =
+      contract.service_code === "system"
+        ? undefined
+        : workPlanVersions.find(
+            (row) =>
+              row.property_id === contract.property_id &&
+              row.customer_id === contract.customer_id &&
+              row.effective_from <= date,
+          );
+    if (!version)
+      return scheduleMonths.find(
+        (row) => row.contract_id === contract.id && row.period === date,
+      );
+    const index = Number(month.slice(5)) - 1;
+    const planned = {
+      patrol: version.patrol[index] === "1",
+      mail: false,
+      mail_photo: version.mail_photo[index] === "1",
+      mail_forward: version.mail_forward[index] === "1",
+      light_work: version.light_work_units[index] > 0,
+      system: false,
+    }[contract.service_code];
+    return { planned, contract_id: contract.id, period: date };
+  }
+
+  function scheduleForYear(contract: Contract) {
+    return monthsOfYear.flatMap((month) => {
+      const row = scheduleForMonth(
+        contract,
+        `${year}-${String(month).padStart(2, "0")}`,
+      );
+      return row ? [row] : [];
+    });
   }
   const savedSchedule = editing ? scheduleForYear(editing) : [];
   const savedMonths = savedSchedule.length
@@ -263,11 +310,11 @@ export default function Billing({
 
   const scheduleIssues = period
     ? ownContracts.flatMap((contract) => {
-        const schedule = scheduleMonths.find(
-          (row) =>
-            row.contract_id === contract.id && row.period === `${period}-01`,
-        );
-        if (!schedule) return [{ contract, message: "提供予定が未登録" }];
+        const schedule = scheduleForMonth(contract, period);
+        if (!schedule)
+          return usesWorkPlan(contract)
+            ? []
+            : [{ contract, message: "提供予定が未登録" }];
         const kind = services[contract.service_code].reportKind;
         if (!schedule.planned || !kind) return [];
         const reported = reports.some(
@@ -277,7 +324,8 @@ export default function Billing({
               (contract.service_code === "light_work" &&
                 report.kind === "除草・清掃")) &&
             report.performed_on.startsWith(`${period}-`) &&
-            report.publication_status === "published",
+            report.publication_status === "published" &&
+            report.work_status === "completed",
         );
         return reported ? [] : [{ contract, message: "実施報告を要確認" }];
       })
@@ -493,13 +541,17 @@ export default function Billing({
                             : "未登録"}
                         </td>
                         <td>
-                          <button
-                            className="quiet"
-                            disabled={busy}
-                            onClick={() => setEditing(contract)}
-                          >
-                            編集
-                          </button>
+                          {usesWorkPlan(contract) ? (
+                            "Patch-workで管理"
+                          ) : (
+                            <button
+                              className="quiet"
+                              disabled={busy}
+                              onClick={() => setEditing(contract)}
+                            >
+                              編集
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
