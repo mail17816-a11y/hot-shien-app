@@ -145,11 +145,10 @@ test("確認済みの内部メールで作成し、初期処理完了までは�
   assert.equal(f.calls[2][2].ban_duration, "none");
   assert.ok(!(await response.text()).includes("Long-Password"));
 });
-test("使用済みの候補を引き直し、番号の種類に応じた列で照合する", async (t) => {
+test("使用済みのログインID候補を引き直す", async (t) => {
   const bytes = [0, 1, 2, 0, 8, 3, 25, 24, 23, 4, 7, 2];
   for (const [kind, table, column, first, next] of [
     ["user", "profiles", "login_id", "UABC083", "UZYX472"],
-    ["property", "properties", "property_number", "PABC083", "PZYX472"],
   ]) {
     let index = 0;
     const mock = t.mock.method(crypto, "getRandomValues", (buffer) => {
@@ -177,7 +176,7 @@ test("使用済みの候補を引き直し、番号の種類に応じた列で�
   }
 });
 test("管理者以外や照合に失敗した場合には候補を返さない", async () => {
-  const operation = { action: "suggest_identifier", kind: "property" };
+  const operation = { action: "suggest_identifier", kind: "user" };
   const worker = fixture({ actor: { role: "worker" } });
   assert.equal((await worker.request(operation)).status, 403);
   assert.equal(worker.identifierChecks.length, 0);
@@ -187,6 +186,15 @@ test("管理者以外や照合に失敗した場合には候補を返さない",
   const response = await unavailable.request(operation);
   assert.equal(response.status, 503);
   assert.equal((await response.json()).identifier, undefined);
+});
+test("管理者からの物件番号の提案要求を拒否する", async () => {
+  const f = fixture();
+  const response = await f.request({
+    action: "suggest_identifier",
+    kind: "property",
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(f.identifierChecks, []);
 });
 test("照合後にログインIDが作成済みになった場合は重複として返す", async () => {
   const f = fixture({ createError: { code: "email_exists" } });

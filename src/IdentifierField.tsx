@@ -50,26 +50,23 @@ export function useIdentifierSuggestion(onSuggest: () => Promise<string>) {
 }
 
 export default function IdentifierField({
-  kind,
   busy,
   suggestion,
 }: {
-  kind: "user" | "property";
   busy: boolean;
   suggestion: ReturnType<typeof useIdentifierSuggestion>;
 }) {
-  const user = kind === "user";
-  const name = user ? "login_id" : "property_number";
+  const name = "login_id";
   return (
     <div className="identifier-field">
-      <label htmlFor={name}>{user ? "ログインID" : "物件番号"}</label>
+      <label htmlFor={name}>ログインID</label>
       <div className="identifier-controls">
         <input
           ref={suggestion.input}
           id={name}
           name={name}
-          maxLength={user ? 32 : 64}
-          pattern={user ? "[A-Za-z0-9][A-Za-z0-9_\\-]{0,31}" : undefined}
+          maxLength={32}
+          pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,31}"
           autoCapitalize="none"
           spellCheck={false}
           autoComplete="off"
