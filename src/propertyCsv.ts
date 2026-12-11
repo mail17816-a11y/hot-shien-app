@@ -13,22 +13,20 @@ export type PropertyCsvResult = PropertyCsvRow & {
   reason: string | null;
 };
 
-function fields(line: string): [string, string] | null {
+export function csvFields(line: string, expected: number): string[] | null {
   const columns = line.split(",");
-  if (columns.length !== 2) return null;
+  if (columns.length !== expected) return null;
   const values = columns.map((column) => {
     const value = column.trim();
     if (!value.includes('"')) return value;
     return /^"([^"]*)"$/.exec(value)?.[1].trim() ?? null;
   });
-  return values[0] !== null && values[1] !== null
-    ? [values[0], values[1]]
-    : null;
+  return values.every((value) => value !== null) ? values : null;
 }
 
 export function parsePropertyCsv(text: string) {
   const physicalLines = text.replace(/^\uFEFF/, "").split(/\r\n|\n|\r/);
-  const header = fields(physicalLines[0] ?? "");
+  const header = csvFields(physicalLines[0] ?? "", 2);
   if (header?.[0] !== "customer_number" || header[1] !== "property_number") {
     throw new Error(
       "CSVの先頭行は customer_number,property_number にしてください。",
@@ -44,7 +42,7 @@ export function parsePropertyCsv(text: string) {
   }
 
   const candidates = dataLines.map(({ line, row_number }) => {
-    const values = fields(line);
+    const values = csvFields(line, 2);
     if (!values && (line.match(/"/g)?.length ?? 0) % 2 !== 0) {
       throw new Error(
         `${row_number}行目の引用符が不正です。番号欄に改行は入力できません。`,

@@ -86,9 +86,7 @@ export default function WorkSchedule({
           onChange={(event) => onMonth(event.target.value)}
         />
       </label>
-      <p className="muted">
-        「契約・顧客別請求」で登録した月別の提供予定を表示します。
-      </p>
+      <p className="muted">対象月に有効な作業予定を表示します。</p>
       {!month ? (
         <p role="status">対象月を選んでください。</p>
       ) : !current ? (
