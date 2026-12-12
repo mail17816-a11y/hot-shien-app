@@ -13,6 +13,7 @@ import ReportEditor from "./ReportEditor";
 import PropertyRegistration from "./PropertyRegistration";
 import { CustomerInvoiceList, CustomerReportList } from "./CustomerLists";
 import PropertyCsvImport from "./PropertyCsvImport";
+import LedgerComparisonPanel from "./LedgerComparisonPanel";
 import {
   parsePropertyCsv,
   type PropertyCsvResult,
@@ -200,6 +201,7 @@ export default function App() {
     [reports, setReports] = useState<Report[]>([]),
     [requests, setRequests] = useState<Request[]>([]),
     [people, setPeople] = useState<Profile[]>([]);
+  const [peopleReady, setPeopleReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]),
     [messagesReady, setMessagesReady] = useState(false);
   const [generalInquiries, setGeneralInquiries] = useState<{
@@ -322,6 +324,7 @@ export default function App() {
       setReports([]);
       setRequests([]);
       setPeople([]);
+      setPeopleReady(false);
       setMessages([]);
       setGeneralInquiries(null);
       setExpenses([]);
@@ -682,13 +685,10 @@ export default function App() {
       revisions.map((row) => ({ ...row, photo_urls: historicalUrls })),
     );
     if (p.data.role !== "customer") {
-      const all = await db
-        .from("profiles")
-        .select("*")
-        .order("customer_number");
+      const all = await allRows<Profile>("profiles", "customer_number");
       if (version !== generation.current) return;
-      if (all.error) throw all.error;
-      setPeople(all.data);
+      setPeople(all);
+      setPeopleReady(true);
     }
   }
   useEffect(() => {
@@ -842,9 +842,7 @@ export default function App() {
     );
   }
   async function invokeAdminUsers(
-    operation:
-      | UserOperation
-      | { action: "suggest_identifier"; kind: "user" | "property" },
+    operation: UserOperation | { action: "suggest_identifier"; kind: "user" },
   ) {
     const version = generation.current;
     const {
@@ -875,15 +873,16 @@ export default function App() {
     if (response.data?.error) throw new Error(response.data.error);
     return response.data;
   }
-  async function suggestIdentifier(kind: "user" | "property") {
+  async function suggestLoginId() {
     const { identifier } =
       (await invokeAdminUsers({
         action: "suggest_identifier",
-        kind,
+        kind: "user",
       })) ?? {};
-    const format =
-      kind === "user" ? /^U[A-Z]{3}[0-9]{3}$/ : /^P[A-Z]{3}[0-9]{3}$/;
-    if (typeof identifier !== "string" || !format.test(identifier))
+    if (
+      typeof identifier !== "string" ||
+      !/^U[A-Z]{3}[0-9]{3}$/.test(identifier)
+    )
       throw new Error("番号を提案できませんでした。再度お試しください。");
     return identifier;
   }
@@ -1645,10 +1644,14 @@ export default function App() {
             {tab === "properties" && profile.role === "admin" && (
               <section className="panel">
                 <h2>物件一覧</h2>
+                <LedgerComparisonPanel
+                  people={people}
+                  properties={properties}
+                  ready={peopleReady}
+                />
                 <PropertyRegistration
                   people={people}
                   busy={busy}
-                  onSuggest={() => suggestIdentifier("property")}
                   onSave={saveProperty}
                 />
                 <PropertyCsvImport
@@ -1808,7 +1811,7 @@ export default function App() {
                   busy={busy}
                   saveError={error}
                   onSave={saveUser}
-                  onSuggest={() => suggestIdentifier("user")}
+                  onSuggest={suggestLoginId}
                   onContracts={(id) => {
                     setBillingCustomer(id);
                     setIndividualBillingMonth(undefined);

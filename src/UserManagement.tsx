@@ -130,7 +130,7 @@ export default function UserManagement({
         <form onSubmit={create}>
           <fieldset disabled={busy}>
             <div className="row">
-              <IdentifierField kind="user" busy={busy} suggestion={loginId} />
+              <IdentifierField busy={busy} suggestion={loginId} />
               <label>
                 役割
                 <select name="role" defaultValue="customer">

@@ -45,26 +45,13 @@ function randomCharacters(alphabet: string) {
   }
   return result;
 }
-async function identifierExists(
-  admin: SupabaseClient,
-  kind: "user" | "property",
-  identifier: string,
-) {
-  const result = await (
-    kind === "user"
-      ? admin
-          .from("profiles")
-          .select("id")
-          .eq("login_id", identifier.toLowerCase())
-      : admin.from("properties").select("id").eq("property_number", identifier)
-  ).maybeSingle();
-  if (result.error)
-    throw new HttpError(
-      503,
-      kind === "user"
-        ? "ログインIDを確認できません。"
-        : "物件番号を確認できません。",
-    );
+async function identifierExists(admin: SupabaseClient, identifier: string) {
+  const result = await admin
+    .from("profiles")
+    .select("id")
+    .eq("login_id", identifier.toLowerCase())
+    .maybeSingle();
+  if (result.error) throw new HttpError(503, "ログインIDを確認できません。");
   return result.data !== null;
 }
 function reply(status: number, data: unknown) {
@@ -150,16 +137,14 @@ export function createHandler(
       if (Object.keys(body).some((key) => !allowed.includes(key)))
         throw new HttpError(400, "許可されていない項目があります。");
       if (action === "suggest_identifier") {
-        const kind = body.kind;
-        if (kind !== "user" && kind !== "property")
-          throw new HttpError(400, "番号の種類を指定してください。");
-        const prefix = kind === "user" ? "U" : "P";
+        if (body.kind !== "user")
+          throw new HttpError(400, "ログインIDの候補のみ提案できます。");
         for (let attempt = 0; attempt < 16; attempt++) {
           const identifier =
-            prefix +
+            "U" +
             randomCharacters("ABCDEFGHIJKLMNOPQRSTUVWXYZ") +
             randomCharacters("0123456789");
-          if (!(await identifierExists(admin, kind, identifier)))
+          if (!(await identifierExists(admin, identifier)))
             return reply(200, { identifier });
         }
         throw new HttpError(
@@ -212,7 +197,7 @@ export function createHandler(
         if (!roles.includes(String(body.role)))
           throw new HttpError(400, "役割を選択してください。");
         const secret = password(body.password);
-        if (await identifierExists(admin, "user", id)) throw duplicateLoginId();
+        if (await identifierExists(admin, id)) throw duplicateLoginId();
         const created = await admin.auth.admin.createUser({
           email: `${id}@example.com`,
           password: secret,
@@ -223,7 +208,7 @@ export function createHandler(
           if (
             created.error?.code === "email_exists" ||
             created.error?.code === "user_already_exists" ||
-            (await identifierExists(admin, "user", id))
+            (await identifierExists(admin, id))
           )
             throw duplicateLoginId();
           throw new HttpError(
