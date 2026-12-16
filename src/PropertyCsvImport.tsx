@@ -37,7 +37,7 @@ export default function PropertyCsvImport<
   const name = workPlan ? "作業予定CSV" : "物件CSV";
 
   return (
-    <details className="property-registration">
+    <details className="panel property-registration">
       <summary>{name}の取り込み</summary>
       <p className="muted">
         {workPlan
