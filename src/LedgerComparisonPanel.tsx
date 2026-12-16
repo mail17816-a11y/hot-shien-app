@@ -47,7 +47,7 @@ export default function LedgerComparisonPanel({
   );
 
   return (
-    <details className="property-registration">
+    <details className="panel property-registration">
       <summary>Patch-work台帳との照合</summary>
       <p className="muted">
         顧客・物件の全件照合CSVを選ぶと、Webとの差分を確認できます。登録・更新には各CSV取り込みを使います。
