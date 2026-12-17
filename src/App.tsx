@@ -63,6 +63,7 @@ import {
   buildBillingCsv,
   buildMonthlyBillingCsv,
   type BillingCsvLine,
+  type BillingCsvVersion,
 } from "./billingCsv";
 import Timeline, {
   type Profile,
@@ -729,7 +730,7 @@ export default function App() {
       if (result.error) throw result.error;
     });
   }
-  async function exportBillingCsv(invoice: Invoice) {
+  async function exportBillingCsv(invoice: Invoice, format: BillingCsvVersion) {
     const operationGeneration = generation.current;
     if (
       !db ||
@@ -740,7 +741,7 @@ export default function App() {
     const result = await db
       .from("billing_lines")
       .select(
-        "id,invoice_id,property_number,category,item,amount_yen,expense_id,billing_invoices!inner(period,status,customer:profiles!billing_invoices_customer_id_fkey!inner(customer_number))",
+        "id,invoice_id,property_number,category,item,amount_yen,expense_id,quantity,quantity_unit,unit_price_yen,billing_invoices!inner(period,status,customer:profiles!billing_invoices_customer_id_fkey!inner(customer_number))",
         { count: "exact" },
       )
       .eq("invoice_id", invoice.id)
@@ -757,7 +758,12 @@ export default function App() {
       throw new Error("請求明細を取得できませんでした。再度お試しください。");
 
     downloadBillingCsv(
-      buildBillingCsv(result.data, result.count, new Date().toISOString()),
+      buildBillingCsv(
+        result.data,
+        result.count,
+        new Date().toISOString(),
+        format,
+      ),
     );
   }
   async function previewMonthlyBilling(month: string) {
@@ -823,7 +829,10 @@ export default function App() {
     });
     if (error) throw new Error(errorText(error));
   }
-  async function exportMonthlyBilling(month: string) {
+  async function exportMonthlyBilling(
+    month: string,
+    format: BillingCsvVersion,
+  ) {
     const version = generation.current;
     const { data, error } = await db!.rpc("export_monthly_billing", {
       p_month: `${month}-01`,
@@ -838,6 +847,7 @@ export default function App() {
         data as BillingCsvLine[],
         month,
         new Date().toISOString(),
+        format,
       ),
     );
   }
