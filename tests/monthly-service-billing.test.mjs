@@ -19,6 +19,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const workUnitsMigration = "20261202055800_report_work_units.sql";
   const workPlanMigration = "20261210032150_patch_work_recurring_schedule.sql";
   const quantitiesMigration = "20261217031358_billing_actual_quantities.sql";
+  const pricingMigration = "20261217035859_pricing_configuration.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -86,7 +87,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name !== renameMailMigration &&
           name !== workUnitsMigration &&
           name !== workPlanMigration &&
-          name !== quantitiesMigration,
+          name !== quantitiesMigration &&
+          name !== pricingMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -758,6 +760,58 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     assert.deepEqual(await workCodes("2027-02-01"), [
       "light_work",
       "mail_forward",
+    ]);
+
+    await db.exec(await readFile(new URL(pricingMigration, directory), "utf8"));
+    await db.query("update public.properties set customer_id=$1 where id=$2", [
+      customer,
+      property,
+    ]);
+    const july = {
+      ...january,
+      effective_from: "2027-07",
+      revision: "300",
+      light_work_units: "0|0|0|0|0|0|3|0|0|0|0|0",
+    };
+    assert.equal((await importPlan(admin, [july]))[0].status, "updated");
+    const charge = (code, basis_points) => ({
+      code,
+      basis_points,
+      effective_from: "2027-07-01",
+    });
+    await assert.rejects(
+      action(worker, "pricing_rate", charge("designated", 20000)),
+      /管理者権限/,
+    );
+    await action(admin, "pricing_rate", charge("summer_7", 15000));
+    await action(admin, "pricing_rate", charge("designated", 20000));
+    await action(admin, "pricing_rate", charge("tax", 1000));
+    await db.query(
+      `insert into public.reports(property_id,author_id,kind,body,performed_on,work_status,publication_status,published_at,work_units,customer_designated_day)
+       values ($1,$2,'除草・清掃等','検証','2027-07-08','completed','published',now(),2,true),
+              ($1,$2,'除草・清掃等','検証','2027-07-09','completed','published',now(),1,false)`,
+      [property, worker],
+    );
+    const julyId = await invoice("2027-07-01");
+    const julyLines = (
+      await db.query(
+        "select item,quantity,unit_price_yen,amount_yen from public.billing_lines where invoice_id=$1 order by unit_price_yen",
+        [julyId],
+      )
+    ).rows;
+    assert.deepEqual(julyLines, [
+      {
+        item: "除草・清掃等（季節割増）",
+        quantity: 1,
+        unit_price_yen: 4500,
+        amount_yen: 4500,
+      },
+      {
+        item: "除草・清掃等（季節割増）（指定日割増）",
+        quantity: 2,
+        unit_price_yen: 9000,
+        amount_yen: 18000,
+      },
     ]);
   } finally {
     await db.close();

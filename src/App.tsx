@@ -55,6 +55,7 @@ import Billing, {
 } from "./Billing";
 import InvoiceMonthReview from "./InvoiceMonthReview";
 import ServiceRates, { type ServiceRate } from "./ServiceRates";
+import type { PricingRate } from "./PricingRates";
 import BulkBilling, {
   type BulkBillingRequest,
   type BulkBillingResult,
@@ -267,6 +268,7 @@ export default function App() {
     [],
   );
   const [serviceRates, setServiceRates] = useState<ServiceRate[]>([]);
+  const [pricingRates, setPricingRates] = useState<PricingRate[]>([]);
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [invoiceLines, setInvoiceLines] = useState<InvoiceLine[]>([]);
   const [billingCustomer, setBillingCustomer] = useState("");
@@ -347,6 +349,7 @@ export default function App() {
       setScheduleMonths([]);
       setWorkPlanVersions([]);
       setServiceRates([]);
+      setPricingRates([]);
       setInvoices([]);
       setInvoiceLines([]);
       setBillingCustomer("");
@@ -599,6 +602,7 @@ export default function App() {
       scheduleRows,
       workPlanRows,
       rateRows,
+      pricingRows,
       invoiceRows,
       lineRows,
       expenseRows,
@@ -631,6 +635,11 @@ export default function App() {
       p.data.role === "admin"
         ? allRows<ServiceRate>("service_rates", "effective_from", false)
         : [],
+      p.data.role === "admin"
+        ? allRows<PricingRate>("pricing_rates", "effective_from", false, [
+            "code",
+          ])
+        : [],
       allRows<Invoice>("billing_invoices", "period", false),
       allRows<InvoiceLine>("billing_lines", "category", false),
       allRows<Expense>("report_expenses", "created_at", false),
@@ -652,6 +661,7 @@ export default function App() {
     setScheduleMonths(scheduleRows);
     setWorkPlanVersions(workPlanRows);
     setServiceRates(rateRows);
+    setPricingRates(pricingRows);
     setInvoices(invoiceRows);
     setInvoiceLines(lineRows);
     setExpenses(expenseRows);
@@ -1787,6 +1797,7 @@ export default function App() {
             {tab === "service-rates" && profile.role === "admin" && (
               <ServiceRates
                 rates={serviceRates}
+                pricingRates={pricingRates}
                 busy={busy}
                 onAction={saveBilling}
               />

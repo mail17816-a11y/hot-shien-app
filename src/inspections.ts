@@ -41,6 +41,7 @@ export type ReportSave = {
   kind: string;
   body: string;
   performed_on: string;
+  customer_designated_day?: boolean;
   publication_status: "draft" | "published";
   work_status: "completed" | "not_performed";
   work_units: number | null;
