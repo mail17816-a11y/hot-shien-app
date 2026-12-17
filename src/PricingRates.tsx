@@ -71,7 +71,7 @@ export default function PricingRates({
                 type="number"
                 min={tax ? 0 : 100}
                 max={tax ? 100 : 1000}
-                step="0.01"
+                step={tax ? 0.01 : 1}
                 required
               />
             </label>
