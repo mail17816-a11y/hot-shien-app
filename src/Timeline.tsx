@@ -51,6 +51,7 @@ export type Report = {
   inspection_version?: number | null;
   work_status?: "completed" | "not_performed";
   work_units?: number | null;
+  customer_designated_day?: boolean;
   not_performed_reason?: string;
   started_at?: string | null;
   finished_at?: string | null;

@@ -160,6 +160,7 @@ export default function ReportEditor({
         kind,
         body: String(data.get("body")).trim(),
         performed_on: day,
+        customer_designated_day: data.has("customer_designated_day"),
         publication_status: wantsPreview ? "published" : "draft",
         work_status: work,
         work_units:
@@ -258,6 +259,14 @@ export default function ReportEditor({
               />
             </label>
           </div>
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              name="customer_designated_day"
+              defaultChecked={report?.customer_designated_day}
+            />
+            顧客が作業日を指定した
+          </label>
           <div className="row">
             <label>
               開始時刻（日本時間）

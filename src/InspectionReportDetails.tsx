@@ -21,6 +21,7 @@ export function InspectionReportDetails({
     | "finished_at"
     | "work_status"
     | "work_units"
+    | "customer_designated_day"
     | "not_performed_reason"
     | "inspection_version"
   >;
@@ -45,6 +46,7 @@ export function InspectionReportDetails({
         </p>
       )}
       {report.work_units != null && <p>実績単位数 {report.work_units} 単位</p>}
+      {report.customer_designated_day && <p>顧客による指定日作業</p>}
       {report.inspection_version != null && (
         <details>
           <summary>点検結果（{results.length}項目）</summary>
@@ -103,6 +105,7 @@ const labels: Record<string, string> = {
   publication_status: "公開状態",
   work_status: "実施状態",
   work_units: "実績単位数",
+  customer_designated_day: "顧客による指定日作業",
   not_performed_reason: "作業未実施の理由",
   started_at: "開始日時",
   finished_at: "終了日時",
@@ -166,6 +169,8 @@ function RevisionValue({
     typeof value === "string"
   )
     return <p>{correctionDate(value)}</p>;
+  if (field === "customer_designated_day")
+    return <p>{value === true ? "指定日あり" : "指定日なし"}</p>;
   return <p className="body">{resultLabel(value)}</p>;
 }
 export function ReportRevisionHistory({
