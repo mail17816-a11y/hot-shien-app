@@ -1,4 +1,11 @@
-export type BillingCsvLine = {
+export type BillingCsvVersion = 1 | 2;
+export type BillingQuantity = {
+  quantity?: number | null;
+  quantity_unit?: "visit" | "work_unit" | "month" | null;
+  unit_price_yen?: number | null;
+};
+
+export type BillingCsvLine = BillingQuantity & {
   id: string;
   invoice_id: string;
   property_number: string;
@@ -37,6 +44,7 @@ export function buildBillingCsv(
   lines: BillingCsvLine[],
   total: number | null,
   exportedAt: string,
+  version: BillingCsvVersion = 1,
 ) {
   if (!lines.length)
     throw new Error(
@@ -56,6 +64,7 @@ export function buildBillingCsv(
     lines,
     `patch-work-billing-${customerNumber}-${month}.csv`,
     exportedAt,
+    version,
   );
 }
 
@@ -63,6 +72,7 @@ export function buildMonthlyBillingCsv(
   lines: BillingCsvLine[],
   month: string,
   exportedAt: string,
+  version: BillingCsvVersion = 1,
 ) {
   if (!lines.length)
     throw new Error("この月に出力できる請求明細がありません。");
@@ -70,6 +80,7 @@ export function buildMonthlyBillingCsv(
     lines,
     `patch-work-billing-all-${month}.csv`,
     exportedAt,
+    version,
   );
 }
 
@@ -77,7 +88,12 @@ function serializeBillingCsv(
   lines: BillingCsvLine[],
   filename: string,
   exportedAt: string,
+  version: BillingCsvVersion,
 ) {
+  const header =
+    version === 2
+      ? [...columns, "quantity", "quantity_unit", "unit_price_yen"]
+      : columns;
   const rows = lines.map((line) => {
     const invoice = line.billing_invoices;
     const customerNumber = invoice.customer.customer_number;
@@ -90,7 +106,7 @@ function serializeBillingCsv(
       ? `'${line.item}`
       : line.item;
     return [
-      1,
+      version,
       exportedAt,
       customerNumber,
       invoice.period.slice(0, 7),
@@ -102,12 +118,19 @@ function serializeBillingCsv(
       item,
       line.amount_yen,
       line.expense_id ?? "",
+      ...(version === 2
+        ? [
+            line.quantity ?? "",
+            line.quantity_unit ?? "",
+            line.unit_price_yen ?? "",
+          ]
+        : []),
     ]
       .map(csvCell)
       .join(",");
   });
   return {
-    filename,
-    content: `\uFEFF${[columns.join(","), ...rows].join("\r\n")}\r\n`,
+    filename: version === 2 ? filename.replace(/\.csv$/, "-v2.csv") : filename,
+    content: `\uFEFF${[header.join(","), ...rows].join("\r\n")}\r\n`,
   };
 }

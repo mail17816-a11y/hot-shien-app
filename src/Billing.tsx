@@ -7,6 +7,7 @@ import type { Profile, Property, Report } from "./Timeline";
 import type { Expense } from "./Expenses";
 import { currentServices, services, type ServiceCode } from "./billingServices";
 import type { WorkPlanVersion } from "./workPlanCsv";
+import type { BillingCsvVersion, BillingQuantity } from "./billingCsv";
 
 const monthsOfYear = Array.from({ length: 12 }, (_, index) => index + 1);
 const noWorkPlanVersions: WorkPlanVersion[] = [];
@@ -33,7 +34,7 @@ export type Invoice = {
   published_at: string | null;
   created_at: string;
 };
-export type InvoiceLine = {
+export type InvoiceLine = BillingQuantity & {
   id: string;
   invoice_id: string;
   property_id: string;
@@ -47,6 +48,7 @@ export type BillingAction = (
   action: string,
   data: Record<string, unknown>,
 ) => Promise<boolean>;
+const quantityLabels = { visit: "回", work_unit: "単位", month: "か月" };
 export const yen = (amount: number) => `${amount.toLocaleString("ja-JP")}円`;
 export function InvoiceDetails({
   invoice,
@@ -91,7 +93,18 @@ export function InvoiceDetails({
                   <small>{line.property_number}</small>
                 </td>
                 <td>{line.item}</td>
-                <td>{yen(line.amount_yen)}</td>
+                <td>
+                  {yen(line.amount_yen)}
+                  {line.quantity != null &&
+                    line.quantity_unit &&
+                    line.unit_price_yen != null && (
+                      <small>
+                        {line.quantity}
+                        {quantityLabels[line.quantity_unit]} ×{" "}
+                        {yen(line.unit_price_yen)}
+                      </small>
+                    )}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -194,7 +207,7 @@ export default function Billing({
   onCustomer: (id: string) => void;
   busy: boolean;
   onAction: BillingAction;
-  onExport?: (invoice: Invoice) => Promise<void>;
+  onExport?: (invoice: Invoice, format: BillingCsvVersion) => Promise<void>;
   section?: "contract" | "invoices";
   onSection?: (section: "contract" | "invoices") => void;
   initialPeriod?: string;
@@ -664,32 +677,37 @@ export default function Billing({
                 />
                 {onExport && invoice.status !== "cancelled" && (
                   <div>
-                    <button
-                      type="button"
-                      className="quiet"
-                      disabled={busy || Boolean(exportingId)}
-                      onClick={async () => {
-                        setExportingId(invoice.id);
-                        setExportError({ id: "", message: "" });
-                        try {
-                          await onExport(invoice);
-                        } catch (error) {
-                          setExportError({
-                            id: invoice.id,
-                            message:
-                              error instanceof Error
-                                ? error.message
-                                : "CSVを出力できませんでした。",
-                          });
-                        } finally {
-                          setExportingId("");
-                        }
-                      }}
-                    >
-                      {exportingId === invoice.id
-                        ? "CSV出力中…"
-                        : "請求CSVを出力"}
-                    </button>
+                    {([1, 2] as const).map((format) => (
+                      <button
+                        key={format}
+                        type="button"
+                        className="quiet"
+                        disabled={busy || Boolean(exportingId)}
+                        onClick={async () => {
+                          setExportingId(invoice.id);
+                          setExportError({ id: "", message: "" });
+                          try {
+                            await onExport(invoice, format);
+                          } catch (error) {
+                            setExportError({
+                              id: invoice.id,
+                              message:
+                                error instanceof Error
+                                  ? error.message
+                                  : "CSVを出力できませんでした。",
+                            });
+                          } finally {
+                            setExportingId("");
+                          }
+                        }}
+                      >
+                        {exportingId === invoice.id
+                          ? "CSV出力中…"
+                          : format === 1
+                            ? "請求CSVを出力"
+                            : "請求CSVを出力（数量・単価付き）"}
+                      </button>
+                    ))}
                     {exportError.id === invoice.id && (
                       <p role="alert">{exportError.message}</p>
                     )}

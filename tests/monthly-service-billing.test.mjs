@@ -18,6 +18,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const renameMailMigration = "20261201071916_rename_mail_image_report.sql";
   const workUnitsMigration = "20261202055800_report_work_units.sql";
   const workPlanMigration = "20261210032150_patch_work_recurring_schedule.sql";
+  const quantitiesMigration = "20261217031358_billing_actual_quantities.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -84,7 +85,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name !== splitMailMigration &&
           name !== renameMailMigration &&
           name !== workUnitsMigration &&
-          name !== workPlanMigration,
+          name !== workPlanMigration &&
+          name !== quantitiesMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -676,6 +678,70 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     assert.deepEqual(
       (await lines(await invoice("2027-02-01"))).map((line) => line.item),
       ["郵便物転送"],
+    );
+    assert.deepEqual(await lines(december), savedDecember);
+    await db.exec(
+      await readFile(new URL(quantitiesMigration, directory), "utf8"),
+    );
+    await db.query(
+      `insert into public.reports(id,property_id,author_id,kind,body,performed_on,work_status,publication_status,published_at,work_units)
+       values ($3,$1,$2,'除草・清掃等','検証','2027-01-08','completed','published',now(),2),
+              ($4,$1,$2,'除草・清掃等','検証','2027-01-09','completed','published',now(),null),
+              ($5,$1,$2,'除草・清掃等','検証','2027-01-09','completed','draft',null,9),
+              ($6,$1,$2,'郵便物画像報告','検証','2027-01-08','completed','published',now(),null),
+              ($7,$1,$2,'郵便物画像報告','検証','2027-01-09','completed','published',now(),null),
+              ($8,$1,$2,'郵便物画像報告','検証','2027-01-09','not_performed','published',now(),null),
+              ($9,$1,$2,'定期巡回','予定なし','2027-01-09','completed','published',now(),null)`,
+      [property, worker, ...[81, 82, 83, 84, 85, 86, 87].map(id)],
+    );
+    await assert.rejects(invoice("2027-01-01"), /実績単位数を入力/);
+    assert.equal(
+      (
+        await db.query(
+          "select id from public.billing_invoices where period='2027-01-01'",
+        )
+      ).rows.length,
+      0,
+    );
+    await db.query("update public.reports set work_units=3 where id=$1", [
+      id(82),
+    ]);
+    const januaryInvoice = await invoice("2027-01-01");
+    const exportJanuary = async () =>
+      as(
+        admin,
+        async () =>
+          (
+            await db.query(
+              "select public.export_monthly_billing('2027-01-01') as result",
+            )
+          ).rows[0].result,
+      );
+    const januaryLines = await exportJanuary();
+    const januaryLightWork = januaryLines.find(
+      (line) => line.quantity_unit === "work_unit",
+    );
+    const januaryMailPhoto = januaryLines.find(
+      (line) => line.quantity_unit === "visit",
+    );
+    assert.equal(januaryLines.length, 2);
+    assert.equal(januaryLightWork.quantity, 5);
+    assert.equal(
+      januaryLightWork.amount_yen,
+      5 * januaryLightWork.unit_price_yen,
+    );
+    assert.equal(januaryMailPhoto.quantity, 2);
+    assert.equal(
+      januaryMailPhoto.amount_yen,
+      2 * januaryMailPhoto.unit_price_yen,
+    );
+    await action(admin, "publish", { id: januaryInvoice });
+    await db.query("update public.reports set work_units=4 where id=$1", [
+      id(82),
+    ]);
+    assert.deepEqual(
+      (await exportJanuary()).map((line) => line.amount_yen),
+      januaryLines.map((line) => line.amount_yen),
     );
     assert.deepEqual(await lines(december), savedDecember);
     await db.query("update public.properties set customer_id=$1 where id=$2", [

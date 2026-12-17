@@ -2,6 +2,7 @@ import { Fragment, useId, useRef, useState } from "react";
 import { InvoiceDetails, yen, type Invoice, type InvoiceLine } from "./Billing";
 import type { InvoiceLineCorrection } from "./ExpenseCorrectionHistory";
 import type { Profile } from "./Timeline";
+import type { BillingCsvVersion } from "./billingCsv";
 
 export default function InvoiceMonthReview({
   month,
@@ -23,7 +24,7 @@ export default function InvoiceMonthReview({
   disabled: boolean;
   onWorking: (working: boolean) => void;
   onPublish: (month: string, invoiceIds: string[]) => Promise<void>;
-  onExport: (month: string) => Promise<void>;
+  onExport: (month: string, format: BillingCsvVersion) => Promise<void>;
   onCustomer: (id: string) => void;
 }) {
   const [selected, setSelected] = useState<string[]>([]);
@@ -64,7 +65,10 @@ export default function InvoiceMonthReview({
     .map(({ invoice }) => invoice.id);
   const selectedIds = draftIds.filter((id) => selected.includes(id));
 
-  async function run(operation: "publish" | "export") {
+  async function run(
+    operation: "publish" | "export",
+    format: BillingCsvVersion = 1,
+  ) {
     if (disabled || pending) return;
     setPending(operation);
     onWorking(true);
@@ -76,7 +80,7 @@ export default function InvoiceMonthReview({
         setSelected([]);
         setNotice(selectedIds.length + "件の請求を顧客に公開しました。");
       } else {
-        await onExport(month);
+        await onExport(month, format);
       }
     } catch (failure) {
       setError(
@@ -234,6 +238,14 @@ export default function InvoiceMonthReview({
               onClick={() => void run("export")}
             >
               対象月のCSVを一括出力
+            </button>
+            <button
+              type="button"
+              className="quiet"
+              disabled={disabled}
+              onClick={() => void run("export", 2)}
+            >
+              対象月のCSVを一括出力（数量・単価付き）
             </button>
           </div>
           <small>CSVには対象月の下書きと公開済みの請求が含まれます。</small>

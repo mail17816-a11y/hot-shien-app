@@ -130,3 +130,43 @@ test("refuses empty or incomplete invoices and invoices without a customer numbe
     /顧客番号が未登録/,
   );
 });
+
+test("quantity CSV includes recorded quantity, unit and unit price for recalculation", () => {
+  const work = {
+    ...line,
+    item: "軽作業",
+    amount_yen: 15000,
+    quantity: 5,
+    quantity_unit: "work_unit",
+    unit_price_yen: 3000,
+  };
+  const expense = {
+    ...line,
+    id: "line-2",
+    category: "expense",
+    item: "郵送料",
+    amount_yen: 430,
+    expense_id: "expense-1",
+  };
+  const { filename, content } = buildBillingCsv(
+    [work, expense],
+    2,
+    exportedAt,
+    2,
+  );
+  assert.equal(filename, "patch-work-billing-00025-2026-11-v2.csv");
+  assert.match(
+    content,
+    /web_expense_id,quantity,quantity_unit,unit_price_yen\r\n2,/,
+  );
+  assert.match(content, /,軽作業,15000,,5,work_unit,3000\r\n/);
+  assert.match(content, /,郵送料,430,expense-1,,,\r\n/);
+  assert.doesNotMatch(
+    buildBillingCsv([work], 1, exportedAt).content,
+    /quantity_unit/,
+  );
+  assert.match(
+    buildMonthlyBillingCsv([work], "2026-11", exportedAt, 2).content,
+    /,15000,,5,work_unit,3000\r\n/,
+  );
+});
