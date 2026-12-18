@@ -338,6 +338,7 @@ export default function Billing({
                 report.kind === "除草・清掃")) &&
             report.performed_on.startsWith(`${period}-`) &&
             report.publication_status === "published" &&
+            !report.work_request_id &&
             report.work_status === "completed",
         );
         return reported ? [] : [{ contract, message: "実施報告を要確認" }];

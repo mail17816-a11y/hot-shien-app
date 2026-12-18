@@ -6,7 +6,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import type { Report, Property } from "./Timeline";
+import type { Report, Property, WorkRequest } from "./Timeline";
 import { ExpenseInputs, type Expense } from "./Expenses";
 import { InspectionReportDetails } from "./InspectionReportDetails";
 import {
@@ -18,6 +18,8 @@ import {
   type InspectionResult,
   type ReportSave,
 } from "./inspections";
+import type { WorkQuote } from "./WorkQuote";
+
 type PendingReport = {
   data: ReportSave;
   files: File[];
@@ -45,6 +47,7 @@ const localTime = (value?: string | null) =>
 export default function ReportEditor({
   report,
   property,
+  extraWork = [],
   initialKind,
   initialDate,
   subjects,
@@ -58,6 +61,7 @@ export default function ReportEditor({
 }: {
   report?: Report;
   property?: Property;
+  extraWork?: { request: WorkRequest; quote: WorkQuote }[];
   initialKind?: string;
   initialDate?: string;
   subjects: InspectionSubject[];
@@ -160,6 +164,7 @@ export default function ReportEditor({
         kind,
         body: String(data.get("body")).trim(),
         performed_on: day,
+        work_request_id: String(data.get("work_request_id") || "") || null,
         customer_designated_day: data.has("customer_designated_day"),
         publication_status: wantsPreview ? "published" : "draft",
         work_status: work,
@@ -259,6 +264,41 @@ export default function ReportEditor({
               />
             </label>
           </div>
+          {(extraWork.length > 0 || report?.work_request_id) && (
+            <label>
+              追加作業の依頼
+              <select
+                key={kind}
+                name="work_request_id"
+                defaultValue={report?.work_request_id ?? ""}
+              >
+                <option value="">依頼に紐づけない</option>
+                {report?.work_request_id &&
+                  !extraWork.some(
+                    ({ request }) => request.id === report.work_request_id,
+                  ) && (
+                    <option value={report.work_request_id}>
+                      現在の紐づけを維持
+                    </option>
+                  )}
+                {extraWork
+                  .filter(
+                    ({ request }) =>
+                      request.id === report?.work_request_id ||
+                      (request.kind === "除草・清掃"
+                        ? isLightWork(kind)
+                        : request.kind === kind),
+                  )
+                  .map(({ request, quote }) => (
+                    <option value={request.id} key={request.id}>
+                      {request.kind} · {quote.scope.slice(0, 45)} · 上限{" "}
+                      {quote.max_units} ·{" "}
+                      {quote.amount_yen.toLocaleString("ja-JP")}円
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <label className="checkbox-label">
             <input
               type="checkbox"

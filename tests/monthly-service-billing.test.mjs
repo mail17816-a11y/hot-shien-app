@@ -20,6 +20,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const workPlanMigration = "20261210032150_patch_work_recurring_schedule.sql";
   const quantitiesMigration = "20261217031358_billing_actual_quantities.sql";
   const pricingMigration = "20261217035859_pricing_configuration.sql";
+  const extraWorkMigration = "20261217043639_approved_extra_work.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -88,7 +89,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name !== workUnitsMigration &&
           name !== workPlanMigration &&
           name !== quantitiesMigration &&
-          name !== pricingMigration,
+          name !== pricingMigration &&
+          name !== extraWorkMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -813,6 +815,129 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
         amount_yen: 18000,
       },
     ]);
+
+    await db.exec(
+      await readFile(new URL(extraWorkMigration, directory), "utf8"),
+    );
+    const extra = id(150);
+    const forwarding = id(151);
+    await db.query(
+      `insert into public.work_requests(id,property_id,customer_id,kind,body,created_at)
+       values ($1,$3,$4,'除草・清掃','追加作業','2026-01-01'),
+              ($2,$3,$4,'郵便物転送','転送依頼','2026-01-01')`,
+      [extra, forwarding, property, customer],
+    );
+    const quoteAction = (user, operation, data) =>
+      as(user, () =>
+        db.query("select public.manage_work_request_quote($1,$2)", [
+          operation,
+          JSON.stringify(data),
+        ]),
+      );
+    const quote = {
+      request_id: extra,
+      revision: 0,
+      scope: "北側",
+      max_units: 2,
+      amount_yen: 6800,
+    };
+    await assert.rejects(quoteAction(worker, "quote", quote), /権限/);
+    await quoteAction(admin, "quote", quote);
+    await assert.rejects(
+      quoteAction(other, "approve", { request_id: extra, revision: 1 }),
+      /見つかりません/,
+    );
+    await quoteAction(admin, "quote", {
+      ...quote,
+      revision: 1,
+      amount_yen: 7000,
+    });
+    await assert.rejects(
+      quoteAction(customer, "approve", { request_id: extra, revision: 1 }),
+      /更新されています/,
+    );
+    await assert.rejects(
+      report("除草・清掃等", id(152), "published", "除草・清掃等", {
+        work_request_id: extra,
+        work_units: 2,
+        performed_on: "2027-07-11",
+      }),
+      /承認済み/,
+    );
+    await quoteAction(customer, "approve", { request_id: extra, revision: 2 });
+    await assert.rejects(
+      quoteAction(admin, "quote", { ...quote, revision: 3 }),
+      /承認済み/,
+    );
+    await assert.rejects(
+      report("除草・清掃等", id(152), "published", "除草・清掃等", {
+        work_request_id: extra,
+        work_units: 3,
+        performed_on: "2027-07-11",
+      }),
+      /作業上限/,
+    );
+    await report("除草・清掃等", id(152), "published", "除草・清掃等", {
+      work_request_id: extra,
+      work_units: 2,
+      performed_on: "2027-07-11",
+    });
+    await assert.rejects(
+      report("除草・清掃等", id(153), "published", "除草・清掃等", {
+        work_request_id: extra,
+        work_units: 1,
+        performed_on: "2027-07-11",
+      }),
+      /既に作業報告/,
+    );
+    for (let i = 0; i < 2; i++) {
+      const rebuilt = await invoice("2027-07-01");
+      const julyWithExtra = (await lines(rebuilt))
+        .map((line) => line.amount_yen)
+        .sort((a, b) => a - b);
+      assert.deepEqual(julyWithExtra, [4500, 7000, 18000]);
+    }
+    await quoteAction(admin, "quote", {
+      ...quote,
+      request_id: forwarding,
+      max_units: 1,
+      amount_yen: 800,
+    });
+    await quoteAction(admin, "record", {
+      request_id: forwarding,
+      revision: 1,
+      method: "phone",
+      approved_at: "2026-01-02T10:00:00+09:00",
+    });
+    const savedMethods = (
+      await db.query(
+        "select approval_method from public.work_request_quotes order by request_id",
+      )
+    ).rows.map((row) => row.approval_method);
+    assert.deepEqual(savedMethods, ["web", "phone"]);
+    assert.equal((await candidate("2027-10-01")).has_work, false);
+    await report("郵便物転送", id(154), "published", "郵便物転送", {
+      work_request_id: forwarding,
+      performed_on: "2027-10-02",
+    });
+    assert.equal((await candidate("2027-10-01")).has_work, true);
+    const octoberId = await invoice("2027-10-01");
+    assert.deepEqual(await lines(octoberId), [
+      { item: "追加作業（郵便物転送）", amount_yen: 800 },
+    ]);
+    const octoberCsv = await as(
+      admin,
+      async () =>
+        (
+          await db.query(
+            "select public.export_monthly_billing('2027-10-01') as result",
+          )
+        ).rows[0].result,
+    );
+    assert.equal(octoberCsv[0].category, "subscription");
+    assert.equal(octoberCsv[0].amount_yen, 800);
+    assert.equal(octoberCsv[0].quantity, null);
+    assert.deepEqual(await lines(december), savedDecember);
   } finally {
     await db.close();
   }

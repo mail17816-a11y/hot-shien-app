@@ -7,10 +7,13 @@ import {
 } from "./GeneralInquiry";
 import type { Message, Property, WorkRequest } from "./Timeline";
 import { handlingStatus } from "./contactStatus";
+import { QuoteDetails, type WorkQuote, type SaveWorkQuote } from "./WorkQuote";
 
 export default function CustomerContact({
   properties,
   requests,
+  quotes,
+  onQuote,
   inquiries,
   replies,
   propertyInquiries,
@@ -20,6 +23,8 @@ export default function CustomerContact({
 }: {
   properties: Property[];
   requests: WorkRequest[];
+  quotes: WorkQuote[];
+  onQuote: SaveWorkQuote;
   inquiries: GeneralInquiry[];
   replies: InquiryReply[];
   propertyInquiries: Message[];
@@ -30,6 +35,9 @@ export default function CustomerContact({
   const [kind, setKind] = useState("除草・清掃");
   const [propertyId, setPropertyId] = useState("");
   const optionalProperty = kind === "その他お問い合わせ";
+  const quoteByRequest = new Map(
+    quotes.map((quote) => [quote.request_id, quote]),
+  );
   const propertyNumber = (id: string) =>
     properties.find((property) => property.id === id)?.property_number;
   const history = [
@@ -111,18 +119,41 @@ export default function CustomerContact({
       </div>
       <h2>依頼一覧</h2>
       {!requests.length && <div className="empty">ご依頼はありません。</div>}
-      {requests.map((request) => (
-        <article className="panel" key={request.id}>
-          <div className="report-top">
-            <span className="tag">{handlingStatus(request.status)}</span>
-            <InquiryTime date={request.created_at} />
-          </div>
-          <h3>
-            {request.kind} · {propertyNumber(request.property_id)}
-          </h3>
-          <p className="body">{request.body}</p>
-        </article>
-      ))}
+      {requests.map((request) => {
+        const quote = quoteByRequest.get(request.id);
+        return (
+          <article className="panel" key={request.id}>
+            <div className="report-top">
+              <span className="tag">{handlingStatus(request.status)}</span>
+              <InquiryTime date={request.created_at} />
+            </div>
+            <h3>
+              {request.kind} · {propertyNumber(request.property_id)}
+            </h3>
+            <p className="body">{request.body}</p>
+            {quote && <QuoteDetails quote={quote} />}
+            {quote && !quote.approved_at && !request.redacted_at && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `見積額 ${quote.amount_yen.toLocaleString("ja-JP")}円の追加作業を承認しますか？`,
+                    )
+                  )
+                    void onQuote("approve", {
+                      request_id: request.id,
+                      revision: quote.revision,
+                    });
+                }}
+              >
+                この見積もりを承認する
+              </button>
+            )}
+          </article>
+        );
+      })}
       <h2>お問い合わせ一覧</h2>
       {!history.length && (
         <div className="empty">お問い合わせはありません。</div>

@@ -39,6 +39,7 @@ import type {
 } from "./ExpenseCorrectionHistory";
 import UserManagement, { type UserOperation } from "./UserManagement";
 import RequestInbox from "./RequestInbox";
+import type { SaveWorkQuote, WorkQuote } from "./WorkQuote";
 import type { ContactKind } from "./contactStatus";
 import CustomerContact from "./CustomerContact";
 import type { GeneralInquiry, InquiryReply } from "./GeneralInquiry";
@@ -206,6 +207,7 @@ export default function App() {
   const [peopleReady, setPeopleReady] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]),
     [messagesReady, setMessagesReady] = useState(false);
+  const [workQuotes, setWorkQuotes] = useState<WorkQuote[]>([]);
   const [generalInquiries, setGeneralInquiries] = useState<{
     inquiries: GeneralInquiry[];
     replies: InquiryReply[];
@@ -329,6 +331,7 @@ export default function App() {
       setPeople([]);
       setPeopleReady(false);
       setMessages([]);
+      setWorkQuotes([]);
       setGeneralInquiries(null);
       setExpenses([]);
       setInspectionSubjects([]);
@@ -556,28 +559,36 @@ export default function App() {
         : "timeline",
     );
     setProfile(p.data);
-    const [propertyData, reportRows, requestRows, messageRows, inquiryData] =
-      await Promise.all([
-        allRows<Property>("properties", "property_number"),
-        allRows<Report>("reports", "created_at", false),
-        allRows<Request>("work_requests", "created_at", false),
-        allRows<Message>("property_messages", "created_at").catch((error) => {
+    const [
+      propertyData,
+      reportRows,
+      requestRows,
+      messageRows,
+      inquiryData,
+      quoteRows,
+    ] = await Promise.all([
+      allRows<Property>("properties", "property_number"),
+      allRows<Report>("reports", "created_at", false),
+      allRows<Request>("work_requests", "created_at", false),
+      allRows<Message>("property_messages", "created_at").catch((error) => {
+        if (["PGRST205", "42P01"].includes(error?.code)) return null;
+        throw error;
+      }),
+      Promise.all([
+        allRows<GeneralInquiry>("general_inquiries", "created_at", false),
+        allRows<InquiryReply>("general_inquiry_replies", "created_at"),
+      ])
+        .then(([inquiries, replies]) => ({ inquiries, replies }))
+        .catch((error) => {
           if (["PGRST205", "42P01"].includes(error?.code)) return null;
           throw error;
         }),
-        Promise.all([
-          allRows<GeneralInquiry>("general_inquiries", "created_at", false),
-          allRows<InquiryReply>("general_inquiry_replies", "created_at"),
-        ])
-          .then(([inquiries, replies]) => ({ inquiries, replies }))
-          .catch((error) => {
-            if (["PGRST205", "42P01"].includes(error?.code)) return null;
-            throw error;
-          }),
-      ]);
+      allRows<WorkQuote>("work_request_quotes", "request_id", true, []),
+    ]);
     if (version !== generation.current) return;
     setProperties(propertyData);
     setRequests(requestRows);
+    setWorkQuotes(quoteRows);
     setMessages(messageRows ?? []);
     setMessagesReady(messageRows !== null);
     setGeneralInquiries(inquiryData);
@@ -731,6 +742,15 @@ export default function App() {
       if (operationGeneration === generation.current) setBusy(false);
     }
   }
+  const saveWorkQuote: SaveWorkQuote = (operation, data) =>
+    action(async () => {
+      const result = await db!.rpc("manage_work_request_quote", {
+        p_action: operation,
+        p_data: data,
+      });
+      if (result.error) throw result.error;
+    });
+
   function saveBilling(kind: string, data: Record<string, unknown>) {
     return action(async () => {
       const result = await db!.rpc("billing_action", {
@@ -1543,6 +1563,24 @@ export default function App() {
                     initialKind={reportPreset?.kind}
                     initialDate={reportPreset?.date}
                     property={properties.find((p) => p.id === selected)}
+                    extraWork={requests
+                      .filter(
+                        (request) =>
+                          request.property_id === selected &&
+                          !request.redacted_at &&
+                          properties.some(
+                            (property) =>
+                              property.id === request.property_id &&
+                              property.customer_id === request.customer_id,
+                          ),
+                      )
+                      .flatMap((request) => {
+                        const quote = workQuotes.find(
+                          (row) =>
+                            row.request_id === request.id && row.approved_at,
+                        );
+                        return quote ? [{ request, quote }] : [];
+                      })}
                     subjects={inspectionSubjects}
                     items={inspectionItems}
                     results={inspectionResults.filter(
@@ -1600,6 +1638,8 @@ export default function App() {
             {tab === "requests" && profile.role !== "customer" && (
               <RequestInbox
                 requests={requests}
+                quotes={workQuotes}
+                onQuote={profile.role === "admin" ? saveWorkQuote : undefined}
                 messages={messages}
                 properties={properties}
                 people={people}
@@ -1629,6 +1669,8 @@ export default function App() {
               <CustomerContact
                 properties={properties}
                 requests={requests}
+                quotes={workQuotes}
+                onQuote={saveWorkQuote}
                 inquiries={generalInquiries?.inquiries ?? []}
                 replies={generalInquiries?.replies ?? []}
                 propertyInquiries={messages.filter(

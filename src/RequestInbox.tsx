@@ -6,6 +6,11 @@ import {
   type ContactKind,
 } from "./contactStatus";
 import type { Profile, Property, WorkRequest, Message } from "./Timeline";
+import QuoteDialog, {
+  isExtraWork,
+  type WorkQuote,
+  type SaveWorkQuote,
+} from "./WorkQuote";
 import {
   InquiryReplies,
   InquiryReplyForm,
@@ -18,6 +23,8 @@ type InquiryTarget = { type: "inquiry" | "message"; id: string };
 
 export default function RequestInbox({
   requests,
+  quotes = [],
+  onQuote,
   messages,
   properties,
   people,
@@ -31,6 +38,8 @@ export default function RequestInbox({
   onOpen,
 }: {
   requests: WorkRequest[];
+  quotes?: WorkQuote[];
+  onQuote?: SaveWorkQuote;
   messages: Message[];
   properties: Property[];
   people: Profile[];
@@ -53,6 +62,13 @@ export default function RequestInbox({
   const [propertyId, setPropertyId] = useState("");
   const [category, setCategory] = useState("");
   const [customerSearch, setCustomerSearch] = useState("");
+  const [quoteTarget, setQuoteTarget] = useState("");
+  const selectedRequest = requests.find(
+    (request) => request.id === quoteTarget,
+  );
+  const quoteByRequest = new Map(
+    quotes.map((quote) => [quote.request_id, quote]),
+  );
   const [inquiryTarget, setInquiryTarget] = useState<InquiryTarget | null>(
     null,
   );
@@ -156,6 +172,18 @@ export default function RequestInbox({
         </div>
         <span>{entries.length}件</span>
       </div>
+      {onQuote && selectedRequest && (
+        <QuoteDialog
+          request={selectedRequest}
+          quote={quoteByRequest.get(selectedRequest.id)}
+          propertyNumber={
+            propertyNumbers.get(selectedRequest.property_id) ?? ""
+          }
+          busy={busy}
+          onSave={onQuote}
+          onClose={() => setQuoteTarget("")}
+        />
+      )}
       <div className="row inbox-filters">
         <label>
           顧客番号で絞り込む
@@ -293,6 +321,25 @@ export default function RequestInbox({
                       </select>
                     </td>
                     <td>
+                      {entry.type === "request" && isExtraWork(entry.data) && (
+                        <>
+                          {quoteByRequest.get(row.id)?.approved_at && (
+                            <small>見積承認済み</small>
+                          )}
+                          {onQuote &&
+                            (!row.redacted_at ||
+                              quoteByRequest.has(row.id)) && (
+                              <button
+                                type="button"
+                                className="quiet"
+                                aria-haspopup="dialog"
+                                onClick={() => setQuoteTarget(row.id)}
+                              >
+                                見積・承認
+                              </button>
+                            )}
+                        </>
+                      )}
                       {replyTarget ? (
                         <button
                           className="quiet"
