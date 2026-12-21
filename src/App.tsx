@@ -235,7 +235,6 @@ export default function App() {
   const [reportRevisions, setReportRevisions] = useState<ReportRevision[]>([]);
   const [editingReportId, setEditingReportId] = useState("");
   const [reportEditorOpen, setReportEditorOpen] = useState(true);
-  const [unresolvedReportsOnly, setUnresolvedReportsOnly] = useState(false);
   const [reportPreset, setReportPreset] = useState<{
     kind: string;
     date: string;
@@ -342,7 +341,6 @@ export default function App() {
       reportDirty.current = false;
       setEditingReportId("");
       setReportEditorOpen(true);
-      setUnresolvedReportsOnly(false);
       setReportPreset(null);
       setWorkMonth(tokyoDate().slice(0, 7));
       setExpenseCorrections([]);
@@ -1646,23 +1644,10 @@ export default function App() {
                 )}
                 <section className="panel">
                   <h2>報告一覧・下書き</h2>
-                  {profile.role === "admin" && (
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={unresolvedReportsOnly}
-                        onChange={(event) =>
-                          setUnresolvedReportsOnly(event.target.checked)
-                        }
-                      />
-                      契約者未確認のみ表示
-                    </label>
-                  )}
                   {reports
                     .filter(
                       (r) =>
                         (!selected || r.property_id === selected) &&
-                        (!unresolvedReportsOnly || !r.work_customer_id) &&
                         (profile.role === "admin" ||
                           r.author_id === profile.id),
                     )
