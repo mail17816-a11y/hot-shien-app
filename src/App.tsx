@@ -1273,6 +1273,7 @@ export default function App() {
       invoice.status === "published" &&
       !invoicesInTimeline.has(invoice.id),
   );
+  const selectedProperty = properties.find((p) => p.id === selected);
   const propertyRows = properties
     .map((property) => ({
       property,
@@ -1579,7 +1580,7 @@ export default function App() {
               <>
                 <div className="user-actions report-create-actions">
                   <button
-                    disabled={busy}
+                    disabled={busy || !selectedProperty}
                     onClick={() => {
                       if (!confirmReportNavigation()) return;
                       setEditingReportId("");
@@ -1591,13 +1592,20 @@ export default function App() {
                     新しい報告を作成
                   </button>
                 </div>
-                {reportEditorOpen && (
+                {!selectedProperty && (
+                  <p className="hint" role="status">
+                    {properties.length
+                      ? "「対象の物件」を選ぶと、点検結果を入力できます。"
+                      : "作業報告に使用できる物件がありません。"}
+                  </p>
+                )}
+                {reportEditorOpen && selectedProperty && (
                   <ReportEditor
                     key={`${editingReportId || "new"}:${selected}:${reports.find((r) => r.id === editingReportId)?.revision || 0}:${reportFormVersion}`}
                     report={reports.find((r) => r.id === editingReportId)}
                     initialKind={reportPreset?.kind}
                     initialDate={reportPreset?.date}
-                    property={properties.find((p) => p.id === selected)}
+                    property={selectedProperty}
                     extraWork={requests
                       .filter(
                         (request) =>
