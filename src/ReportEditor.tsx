@@ -402,8 +402,8 @@ export default function ReportEditor({
                               ...resultOptions[item.result_kind],
                             ]
                           : []),
-                        ["not_applicable", "点検対象外"],
                         ["not_performed", "今回未実施"],
+                        ["not_applicable", "点検対象外"],
                       ];
                       return (
                         <div className="inspection-check" key={item.id}>
