@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { InvoiceDetails, yen, type Invoice, type InvoiceLine } from "./Billing";
 import BillingNotice from "./BillingNotice";
 import CustomerReportPhoto from "./CustomerReportPhoto";
@@ -21,6 +21,7 @@ import type { Property, Report } from "./Timeline";
 
 type ReportListProps = {
   customerId: string;
+  focusedReportId: string;
   properties: Property[];
   reports: Report[];
   subjects: InspectionSubject[];
@@ -33,6 +34,7 @@ type ReportListProps = {
 
 function ReportEntry({
   report,
+  focused,
   propertyNumber,
   subjects,
   items,
@@ -40,13 +42,25 @@ function ReportEntry({
   revisions,
   expenses,
   corrections,
-}: Omit<ReportListProps, "customerId" | "properties" | "reports"> & {
+}: Omit<
+  ReportListProps,
+  "customerId" | "focusedReportId" | "properties" | "reports"
+> & {
   report: Report;
+  focused: boolean;
   propertyNumber: string;
 }) {
   const [open, setOpen] = useState(false);
+  const entry = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    if (focused && entry.current) {
+      entry.current.open = true;
+      entry.current.scrollIntoView({ block: "nearest" });
+    }
+  }, [focused]);
   return (
     <details
+      ref={entry}
       className="panel customer-list-entry"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
@@ -124,26 +138,33 @@ function ReportEntry({
 
 export function CustomerReportList({
   customerId,
+  focusedReportId,
   properties,
   reports,
   expenses,
   ...details
 }: ReportListProps) {
   const [propertyId, setPropertyId] = useState("");
-  const owned = properties.filter(
-    (property) => property.customer_id === customerId,
-  );
+  useEffect(() => {
+    if (focusedReportId) setPropertyId("");
+  }, [focusedReportId]);
   const propertyNumbers = new Map(
-    owned.map((property) => [property.id, property.property_number]),
+    properties
+      .filter((property) => property.customer_id === customerId)
+      .map((property) => [property.id, property.property_number]),
   );
+  const published = reports.filter(
+    (report) =>
+      report.publication_status === "published" &&
+      report.work_customer_id === customerId,
+  );
+  for (const report of published) {
+    if (report.work_property_number && !propertyNumbers.has(report.property_id))
+      propertyNumbers.set(report.property_id, report.work_property_number);
+  }
   const selected = propertyNumbers.has(propertyId) ? propertyId : "";
-  const visible = reports
-    .filter(
-      (report) =>
-        report.publication_status === "published" &&
-        propertyNumbers.has(report.property_id) &&
-        (!selected || report.property_id === selected),
-    )
+  const visible = published
+    .filter((report) => !selected || report.property_id === selected)
     .sort(
       (left, right) =>
         right.performed_on.localeCompare(left.performed_on) ||
@@ -153,7 +174,7 @@ export function CustomerReportList({
     );
   return (
     <>
-      {owned.length > 1 && (
+      {propertyNumbers.size > 1 && (
         <label className="selector">
           表示する物件
           <select
@@ -161,9 +182,9 @@ export function CustomerReportList({
             onChange={(event) => setPropertyId(event.target.value)}
           >
             <option value="">すべての物件</option>
-            {owned.map((property) => (
-              <option key={property.id} value={property.id}>
-                {property.property_number}
+            {[...propertyNumbers].map(([id, number]) => (
+              <option key={id} value={id}>
+                {number}
               </option>
             ))}
           </select>
@@ -176,7 +197,10 @@ export function CustomerReportList({
         <ReportEntry
           key={report.id}
           report={report}
-          propertyNumber={propertyNumbers.get(report.property_id)!}
+          focused={report.id === focusedReportId}
+          propertyNumber={
+            propertyNumbers.get(report.property_id) ?? "物件番号不明"
+          }
           expenses={expenses.filter((row) => row.report_id === report.id)}
           {...details}
         />

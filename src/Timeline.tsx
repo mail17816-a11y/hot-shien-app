@@ -38,6 +38,8 @@ export type Property = {
 export type Report = {
   id: string;
   property_id: string;
+  work_customer_id?: string | null;
+  work_property_number?: string | null;
   author_id: string;
   kind: string;
   body: string;
@@ -408,6 +410,13 @@ export default function Timeline({
                     作業日：{entry.data.performed_on}
                   </small>
                 )}
+                {entry.type === "report" &&
+                  profile.role !== "customer" &&
+                  entry.data.work_customer_id === null && (
+                    <p className="muted">
+                      契約者未確認のため、顧客画面には表示されません。
+                    </p>
+                  )}
                 {entry.type === "invoice" ? (
                   <InvoiceDetails
                     invoice={entry.invoice}

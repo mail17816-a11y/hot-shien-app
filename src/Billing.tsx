@@ -263,7 +263,7 @@ export default function Billing({
       ({ expense, report }) =>
         report &&
         report.publication_status !== "draft" &&
-        ownProperties.some((property) => property.id === report.property_id) &&
+        report.work_customer_id === customerId &&
         report.performed_on.slice(0, 7) <= period &&
         (!expense.billed_at || attached.has(expense.id)),
     );
@@ -333,6 +333,7 @@ export default function Billing({
         const reported = reports.some(
           (report) =>
             report.property_id === contract.property_id &&
+            report.work_customer_id === customerId &&
             (report.kind === kind ||
               (contract.service_code === "light_work" &&
                 report.kind === "除草・清掃")) &&
@@ -621,10 +622,9 @@ export default function Billing({
                   }
                 />
                 {report?.performed_on} ·{" "}
-                {
+                {report?.work_property_number ??
                   properties.find((p) => p.id === report?.property_id)
-                    ?.property_number
-                }{" "}
+                    ?.property_number}{" "}
                 · {expense.item} · {yen(expense.amount_yen)}
               </label>
             ))}

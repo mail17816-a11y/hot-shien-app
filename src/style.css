@@ -1014,6 +1014,13 @@ fieldset {
 .report-list-row button {
   flex-shrink: 0;
 }
+.report-customer-resolution {
+  padding: 12px 0;
+}
+.report-customer-resolution form {
+  max-width: 480px;
+  margin-top: 12px;
+}
 
 .chat-topic-heading {
   display: flex;

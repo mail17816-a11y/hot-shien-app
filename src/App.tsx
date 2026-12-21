@@ -235,6 +235,7 @@ export default function App() {
   const [reportRevisions, setReportRevisions] = useState<ReportRevision[]>([]);
   const [editingReportId, setEditingReportId] = useState("");
   const [reportEditorOpen, setReportEditorOpen] = useState(true);
+  const [unresolvedReportsOnly, setUnresolvedReportsOnly] = useState(false);
   const [reportPreset, setReportPreset] = useState<{
     kind: string;
     date: string;
@@ -341,6 +342,7 @@ export default function App() {
       reportDirty.current = false;
       setEditingReportId("");
       setReportEditorOpen(true);
+      setUnresolvedReportsOnly(false);
       setReportPreset(null);
       setWorkMonth(tokyoDate().slice(0, 7));
       setExpenseCorrections([]);
@@ -420,21 +422,23 @@ export default function App() {
         window.history.go(current.position - target.position);
         return;
       }
-      const nextTab = screensFor(profile?.role).some(
+      let nextTab = screensFor(profile?.role).some(
         ([key]) => key === target.tab,
       )
         ? target.tab
         : "timeline";
+      const hash = window.location.hash;
+      const report =
+        (nextTab === "timeline" || nextTab === "customer-reports") &&
+        hash.startsWith("#report-")
+          ? reports.find((row) => row.id === hash.slice(8))
+          : undefined;
+      if (report) nextTab = reportScreen(report);
       screenHistory.current = { ...target, tab: nextTab };
       if (nextTab !== target.tab)
         writeScreenEntry(screenHistory.current, "replace");
-      const hash = window.location.hash;
-      const report =
-        nextTab === "timeline" && hash.startsWith("#report-")
-          ? reports.find((row) => row.id === hash.slice(8))
-          : undefined;
       lastReportHash.current = report ? hash : "";
-      if (report) setSelected(report.property_id);
+      if (report && nextTab === "timeline") setSelected(report.property_id);
       setFocusedReportId(report?.id ?? "");
       setFocusedInboxEntry(null);
       setTab(nextTab);
@@ -446,6 +450,7 @@ export default function App() {
     session?.user.id,
     monthlyWorking,
     reports,
+    properties,
     confirmReportNavigation,
   ]);
 
@@ -481,8 +486,15 @@ export default function App() {
   function openReport(id: string) {
     const report = reports.find((row) => row.id === id);
     if (!report || !confirmReportNavigation()) return;
-    navigateScreen("timeline", id);
-    setSelected(report.property_id);
+    const screen = reportScreen(report);
+    navigateScreen(screen, id);
+    if (screen === "timeline") setSelected(report.property_id);
+  }
+  function reportScreen(report: Report) {
+    return profile?.role === "customer" &&
+      !properties.some((property) => property.id === report.property_id)
+      ? "customer-reports"
+      : "timeline";
   }
   useEffect(() => {
     function followReportLink() {
@@ -503,12 +515,13 @@ export default function App() {
         );
         return;
       }
+      const screen = reportScreen(report);
       const current = screenHistory.current;
       if (current) {
         const stored = storedScreenEntry(current.userId);
         screenHistory.current = {
           ...current,
-          tab: "timeline",
+          tab: screen,
           position:
             stored?.series === current.series
               ? stored.position
@@ -516,8 +529,8 @@ export default function App() {
         };
         writeScreenEntry(screenHistory.current, "replace");
       }
-      setTab("timeline");
-      setSelected(report.property_id);
+      setTab(screen);
+      if (screen === "timeline") setSelected(report.property_id);
       setFocusedReportId(id);
       setFocusedInboxEntry(null);
       lastReportHash.current = hash;
@@ -525,7 +538,7 @@ export default function App() {
     followReportLink();
     window.addEventListener("hashchange", followReportLink);
     return () => window.removeEventListener("hashchange", followReportLink);
-  }, [reports, confirmReportNavigation]);
+  }, [reports, properties, profile, confirmReportNavigation]);
   async function load() {
     if (!db || !session || renderGeneration !== generation.current) return;
     const version = generation.current;
@@ -741,6 +754,21 @@ export default function App() {
     } finally {
       if (operationGeneration === generation.current) setBusy(false);
     }
+  }
+  function resolveReportCustomer(
+    event: FormEvent<HTMLFormElement>,
+    reportId: string,
+  ) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    return action(async () => {
+      const { error } = await db!.rpc("resolve_report_customer", {
+        p_report: reportId,
+        p_customer: data.get("customer"),
+        p_reason: data.get("reason"),
+      });
+      if (error) throw error;
+    });
   }
   const saveWorkQuote: SaveWorkQuote = (operation, data) =>
     action(async () => {
@@ -1510,6 +1538,7 @@ export default function App() {
             {tab === "customer-reports" && profile.role === "customer" && (
               <CustomerReportList
                 customerId={profile.id}
+                focusedReportId={focusedReportId}
                 properties={properties}
                 reports={reports}
                 subjects={inspectionSubjects}
@@ -1533,7 +1562,13 @@ export default function App() {
                 month={workMonth}
                 onMonth={setWorkMonth}
                 refresh={workScheduleRefresh}
-                reports={reports}
+                reports={reports.filter(
+                  (report) =>
+                    report.work_customer_id ===
+                    properties.find(
+                      (property) => property.id === report.property_id,
+                    )?.customer_id,
+                )}
                 editableBy={profile.role === "admin" ? null : profile.id}
                 busy={busy}
                 onStart={startScheduledReport}
@@ -1603,33 +1638,117 @@ export default function App() {
                 )}
                 <section className="panel">
                   <h2>報告一覧・下書き</h2>
+                  {profile.role === "admin" && (
+                    <label className="checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={unresolvedReportsOnly}
+                        onChange={(event) =>
+                          setUnresolvedReportsOnly(event.target.checked)
+                        }
+                      />
+                      契約者未確認のみ表示
+                    </label>
+                  )}
                   {reports
                     .filter(
                       (r) =>
                         (!selected || r.property_id === selected) &&
+                        (!unresolvedReportsOnly || !r.work_customer_id) &&
                         (profile.role === "admin" ||
                           r.author_id === profile.id),
                     )
                     .map((report) => (
-                      <article className="report-list-row" key={report.id}>
-                        <span>
-                          {report.performed_on} ／{" "}
-                          {
-                            properties.find((p) => p.id === report.property_id)
-                              ?.property_number
-                          }{" "}
-                          ／ {report.kind} ／{" "}
-                          {report.publication_status === "draft"
-                            ? "下書き"
-                            : "公開済み"}
-                        </span>
-                        <button
-                          className="quiet"
-                          disabled={busy}
-                          onClick={() => editReport(report)}
-                        >
-                          報告を編集
-                        </button>
+                      <article key={report.id}>
+                        <div className="report-list-row">
+                          <span>
+                            {report.performed_on} ／{" "}
+                            {
+                              properties.find(
+                                (p) => p.id === report.property_id,
+                              )?.property_number
+                            }{" "}
+                            ／ {report.kind} ／{" "}
+                            {report.publication_status === "draft"
+                              ? "下書き"
+                              : "公開済み"}
+                            {profile.role === "admin" && (
+                              <>
+                                {" ／ "}
+                                {report.work_customer_id
+                                  ? (people.find(
+                                      (person) =>
+                                        person.id === report.work_customer_id,
+                                    )?.customer_number ?? "契約者確定済み")
+                                  : "契約者未確認"}
+                              </>
+                            )}
+                          </span>
+                          <button
+                            className="quiet"
+                            disabled={busy}
+                            onClick={() => editReport(report)}
+                          >
+                            報告を編集
+                          </button>
+                        </div>
+                        {profile.role === "admin" &&
+                          !report.work_customer_id && (
+                            <details className="report-customer-resolution">
+                              <summary>作業時点の契約者を確定</summary>
+                              <form
+                                onSubmit={(event) =>
+                                  resolveReportCustomer(event, report.id)
+                                }
+                              >
+                                <label>
+                                  顧客番号
+                                  <select
+                                    name="customer"
+                                    defaultValue=""
+                                    required
+                                  >
+                                    <option value="">
+                                      顧客を選択してください
+                                    </option>
+                                    {people
+                                      .filter(
+                                        (person) => person.role === "customer",
+                                      )
+                                      .map((person) => (
+                                        <option
+                                          key={person.id}
+                                          value={person.id}
+                                        >
+                                          {person.customer_number ??
+                                            person.login_id}
+                                          {person.deleted_at
+                                            ? "（削除済み）"
+                                            : !person.active
+                                              ? "（停止中）"
+                                              : ""}
+                                        </option>
+                                      ))}
+                                  </select>
+                                </label>
+                                <label>
+                                  確認理由
+                                  <textarea
+                                    name="reason"
+                                    rows={2}
+                                    required
+                                    maxLength={2000}
+                                  />
+                                </label>
+                                <p className="muted">
+                                  公開済みの報告と写真は、確定した顧客に表示されます。未請求実費はその顧客の請求対象になります。
+                                </p>
+                                <button disabled={busy || !peopleReady}>
+                                  契約者を確定
+                                </button>
+                              </form>
+                            </details>
+                          )}
                       </article>
                     ))}
                 </section>
