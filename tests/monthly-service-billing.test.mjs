@@ -21,6 +21,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const quantitiesMigration = "20261217031358_billing_actual_quantities.sql";
   const pricingMigration = "20261217035859_pricing_configuration.sql";
   const extraWorkMigration = "20261217043639_approved_extra_work.sql";
+  const ownershipMigration = "20261221025823_report_customer_ownership.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -90,7 +91,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name !== workPlanMigration &&
           name !== quantitiesMigration &&
           name !== pricingMigration &&
-          name !== extraWorkMigration,
+          name !== extraWorkMigration &&
+          name !== ownershipMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -938,6 +940,214 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     assert.equal(octoberCsv[0].amount_yen, 800);
     assert.equal(octoberCsv[0].quantity, null);
     assert.deepEqual(await lines(december), savedDecember);
+
+    await db.exec(
+      await readFile(new URL(ownershipMigration, directory), "utf8"),
+    );
+    await db.exec(`alter table storage.objects enable row level security;
+      grant usage on schema storage to authenticated;
+      grant select on storage.objects to authenticated;`);
+
+    const legacy = id(40);
+    const historical = id(161);
+    const enteredLate = id(162);
+    const subsequent = id(163);
+    const hiddenDraft = id(164);
+    const expense = id(165);
+    const sameDayUnknown = id(166);
+    const photo = `${historical}/historical`;
+    const { today, yesterday, period } = (
+      await db.query(`
+        select d::text as today,(d-1)::text as yesterday,'2090-01-01' as period
+        from (select (now() at time zone 'Asia/Tokyo')::date as d) as dates`)
+    ).rows[0];
+    assert.deepEqual(
+      (
+        await db.query(
+          "select work_customer_id from public.reports where id=$1",
+          [legacy],
+        )
+      ).rows,
+      [{ work_customer_id: null }],
+    );
+    assert.deepEqual(
+      (
+        await db.query(
+          "select work_customer_id from public.reports where id=$1",
+          [id(152)],
+        )
+      ).rows,
+      [{ work_customer_id: customer }],
+    );
+    await db.query(
+      "update palette_private.property_customer_history set effective_from=($2::date::timestamp at time zone 'Asia/Tokyo') where property_id=$1",
+      [property, yesterday],
+    );
+    await db.query(
+      "insert into storage.objects(bucket_id,name) values('report-photos',$1)",
+      [photo],
+    );
+    const originalReport = await report(
+      "郵便物転送",
+      historical,
+      "published",
+      "郵便物転送",
+      {
+        performed_on: yesterday,
+        photo_paths: [photo],
+      },
+    );
+    assert.equal(originalReport.work_customer_id, customer);
+    await db.query(
+      "insert into public.report_expenses(id,report_id,item,amount_yen) values($1,$2,'送料',420)",
+      [expense, historical],
+    );
+    await db.query("update public.properties set customer_id=$2 where id=$1", [
+      property,
+      other,
+    ]);
+    const { startedAt } = (
+      await db.query(
+        'select effective_from::text as "startedAt" from palette_private.property_customer_history where property_id=$1 and customer_id=$2',
+        [property, other],
+      )
+    ).rows[0];
+    assert.equal(
+      (
+        await report("郵便物転送", enteredLate, "published", "郵便物転送", {
+          performed_on: yesterday,
+        })
+      ).work_customer_id,
+      customer,
+    );
+    assert.equal(
+      (
+        await report("郵便物転送", subsequent, "published", "郵便物転送", {
+          performed_on: today,
+          started_at: startedAt,
+          finished_at: startedAt,
+        })
+      ).work_customer_id,
+      other,
+    );
+    await report("郵便物転送", hiddenDraft, "draft", "郵便物転送", {
+      performed_on: today,
+      started_at: startedAt,
+      finished_at: startedAt,
+    });
+    assert.equal(
+      (
+        await report("郵便物転送", sameDayUnknown, "published", "郵便物転送", {
+          performed_on: today,
+        })
+      ).work_customer_id,
+      null,
+    );
+    const scopedReports = async (user) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query(
+              "select id,work_property_number from public.reports where id=any($1::uuid[]) order by id",
+              [
+                [
+                  legacy,
+                  historical,
+                  enteredLate,
+                  subsequent,
+                  hiddenDraft,
+                  sameDayUnknown,
+                ],
+              ],
+            )
+          ).rows,
+      );
+    assert.deepEqual(await scopedReports(customer), [
+      { id: historical, work_property_number: "P1" },
+      { id: enteredLate, work_property_number: "P1" },
+    ]);
+    assert.deepEqual(await scopedReports(other), [
+      { id: subsequent, work_property_number: "P1" },
+    ]);
+    for (const [user, count] of [
+      [customer, 1],
+      [other, 0],
+    ]) {
+      await as(user, async () => {
+        assert.equal(
+          (
+            await db.query("select name from storage.objects where name=$1", [
+              photo,
+            ])
+          ).rows.length,
+          count,
+        );
+        assert.equal(
+          (
+            await db.query(
+              "select id from public.report_expenses where id=$1",
+              [expense],
+            )
+          ).rows.length,
+          count,
+        );
+      });
+    }
+    const resolveCustomer = (user, target, owner) =>
+      as(user, () =>
+        db.query(
+          "select public.resolve_report_customer($1,$2,'契約台帳で確認')",
+          [target, owner],
+        ),
+      );
+    await assert.rejects(
+      resolveCustomer(worker, legacy, customer),
+      /管理者権限/,
+    );
+    await assert.rejects(
+      resolveCustomer(admin, historical, other),
+      /未確認の報告/,
+    );
+    await resolveCustomer(admin, legacy, customer);
+    assert.equal((await scopedReports(customer))[0].id, legacy);
+    assert.equal(
+      (
+        await as(admin, () =>
+          db.query(
+            "select reason from public.report_revisions where report_id=$1 and not customer_visible",
+            [legacy],
+          ),
+        )
+      ).rows.at(-1).reason,
+      "契約台帳で確認",
+    );
+    const afterTransfer = await bulkPreview(admin, period);
+    assert.equal(
+      afterTransfer.find((row) => row.customer_id === customer).expenses[0].id,
+      expense,
+    );
+    assert.deepEqual(
+      afterTransfer.find((row) => row.customer_id === other).expenses,
+      [],
+    );
+    await assert.rejects(
+      action(admin, "invoice", {
+        customer_id: other,
+        period,
+        expense_ids: [expense],
+      }),
+      /別の顧客/,
+    );
+    const formerInvoice = await action(admin, "invoice", {
+      customer_id: customer,
+      period,
+      expense_ids: [expense],
+    });
+    assert.deepEqual(await lines(formerInvoice), [
+      { item: "送料", amount_yen: 420 },
+    ]);
+    await action(admin, "publish", { id: formerInvoice });
   } finally {
     await db.close();
   }

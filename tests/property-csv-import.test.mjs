@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { parsePropertyCsv } from "../src/propertyCsv.ts";
 
@@ -30,7 +30,7 @@ test("Patch-workのCSVを正規化し、問題のある行を行番号付きで�
   );
 });
 
-test("管理者のCSVで物件を登録・移管し、報告と写真への権限を現在の顧客へ切り替える", async () => {
+test("管理者のCSVで物件を登録・移管し、過去の報告と写真の契約者を維持する", async () => {
   const db = new PGlite();
   const id = (n) => `00000000-0000-0000-0000-${String(n).padStart(12, "0")}`;
   const admin = id(1),
@@ -96,19 +96,12 @@ test("管理者のCSVで物件を登録・移管し、報告と写真への権�
       worker,
     ]);
 
-    for (const name of [
-      "003_identifier_only.sql",
-      "20261018110758_admin_user_management.sql",
-      "20261018230614_report_expenses.sql",
-      "20261018232719_customer_contract_billing.sql",
-      "20261019090103_withdraw_billing_invoice.sql",
-      "20261020094003_flexible_billing_cycles.sql",
-      "20261020100826_customer_report_expenses.sql",
-      "20261028224011_expense_corrections.sql",
-      "20261028225758_patrol_inspection_reports.sql",
-      "20261125060550_monthly_service_billing.sql",
-      "20261130044042_property_csv_import.sql",
-    ])
+    const directory = new URL("../supabase/migrations/", import.meta.url);
+    for (const name of (await readdir(directory))
+      .filter(
+        (file) => file.endsWith(".sql") && file > "002_property_messages.sql",
+      )
+      .sort())
       await migration(name);
 
     await db.exec(
@@ -127,7 +120,7 @@ test("管理者のCSVで物件を登録・移管し、報告と写真への権�
     );
     await db.query(
       `insert into public.reports(id,property_id,author_id,kind,body,performed_on,photo_paths,published_at)
-      values($1,$2,$3,'定期巡回','架空の実施報告','2026-11-01',array[$4],now())`,
+      values($1,$2,$3,'定期巡回','架空の実施報告',(now() at time zone 'Asia/Tokyo')::date,array[$4],now())`,
       [report, property, worker, path],
     );
     await db.query(
@@ -225,10 +218,10 @@ test("管理者のCSVで物件を登録・移管し、報告と写真への権�
       [{ id: property, customer_id: newOwner }],
     );
     assert.deepEqual((await as(oldOwner, readVisible)).rows, [
-      { reports: 0, photos: 0, invoices: 1 },
+      { reports: 1, photos: 1, invoices: 1 },
     ]);
     assert.deepEqual((await as(newOwner, readVisible)).rows, [
-      { reports: 1, photos: 1, invoices: 0 },
+      { reports: 0, photos: 0, invoices: 0 },
     ]);
     assert.equal(
       (await db.query("select count(*)::int n from public.properties")).rows[0]
