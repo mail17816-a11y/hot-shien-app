@@ -58,8 +58,8 @@ export const isLightWork = (kind: string) =>
   kind === "除草・清掃等" || kind === "除草・清掃";
 export const resultOptions = {
   yesno: [
-    ["absent", "無し"],
-    ["present", "有り"],
+    ["absent", "異常無し"],
+    ["present", "異常有り"],
   ],
   severity: [
     ["none", "無し"],

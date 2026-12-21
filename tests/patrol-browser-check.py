@@ -59,9 +59,12 @@ try:
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.set_viewport_size({'width': 390, 'height': 844})
         expect(checks.first.get_by_role('radio', name='未確認', exact=True)).to_be_checked()
-        checks.first.get_by_role('radio', name='無し', exact=True).focus()
+        expect(checks.first.locator('.inspection-option')).to_have_text(
+            ['未確認', '異常無し', '異常有り', '今回未実施', '点検対象外']
+        )
+        checks.first.get_by_role('radio', name='異常無し', exact=True).focus()
         page.keyboard.press('ArrowRight')
-        expect(checks.first.get_by_role('radio', name='有り', exact=True)).to_be_checked()
+        expect(checks.first.get_by_role('radio', name='異常有り', exact=True)).to_be_checked()
         expect(checks.nth(1).get_by_role('radio', name='未確認', exact=True)).to_be_checked()
         page.screenshot(path='/tmp/patrol-radio-options.png', full_page=True)
         for i in range(checks.count()):
@@ -194,8 +197,8 @@ try:
             image.scroll_into_view_if_needed()
             page.wait_for_function('(e)=>e.complete&&e.naturalWidth>0', arg=image.element_handle())
         history.get_by_text('屋根・割れ・欠け', exact=True).click()
-        expect(history).to_contain_text('無し')
-        expect(history).to_contain_text('有り')
+        expect(history).to_contain_text('異常無し')
+        expect(history).to_contain_text('異常有り')
         assert page.evaluate('document.documentElement.scrollWidth') <= 390
         page.screenshot(path='/tmp/patrol-report-mobile.png', full_page=True)
         print('customer correction link, changed fields and historical photographs PASS', flush=True)
