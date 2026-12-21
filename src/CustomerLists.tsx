@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { InvoiceDetails, yen, type Invoice, type InvoiceLine } from "./Billing";
 import BillingNotice from "./BillingNotice";
+import {
+  billingDocumentLabels,
+  type BillingDocumentKind,
+  type BillingDocumentTask,
+} from "./billingDocuments";
 import CustomerReportPhoto from "./CustomerReportPhoto";
 import ExpenseCorrectionHistory, {
   type ExpenseCorrection,
@@ -214,11 +219,20 @@ export function CustomerInvoiceList({
   invoices,
   lines,
   corrections,
+  documentTasks,
+  busy,
+  onRequestDocument,
 }: {
   customerId: string;
   invoices: Invoice[];
   lines: InvoiceLine[];
   corrections: InvoiceLineCorrection[];
+  documentTasks: BillingDocumentTask[] | null;
+  busy: boolean;
+  onRequestDocument: (
+    invoiceId: string,
+    kind: BillingDocumentKind,
+  ) => Promise<boolean>;
 }) {
   const visible = invoices
     .filter(
@@ -233,6 +247,10 @@ export function CustomerInvoiceList({
       <BillingNotice />
       {visible.map((invoice) => {
         const rows = lines.filter((line) => line.invoice_id === invoice.id);
+        const task = documentTasks?.find(
+          (row) =>
+            row.period === invoice.period && row.customer_id === customerId,
+        );
         const [year, month] = invoice.period.split("-");
         return (
           <details className="panel customer-list-entry" key={invoice.id}>
@@ -253,6 +271,41 @@ export function CustomerInvoiceList({
                 corrections={corrections}
                 showIntroduction={false}
               />
+              {documentTasks !== null && (
+                <div className="user-actions">
+                  {(["invoice", "receipt"] as const).map((kind) => {
+                    const label = billingDocumentLabels[kind];
+                    const requested =
+                      kind === "invoice"
+                        ? task?.invoice_requested
+                        : task?.receipt_requested;
+                    const sent =
+                      kind === "invoice"
+                        ? task?.invoice_sent_at
+                        : task?.receipt_sent_at;
+                    return (
+                      <button
+                        key={kind}
+                        type="button"
+                        className="quiet"
+                        disabled={busy || requested}
+                        onClick={() => {
+                          const agreed = window.confirm(
+                            `${label}を依頼しますか？\n\nWeb上の請求情報は概算です。正式な金額が確定した時点で、対象月の${label}を一度だけ発行します。`,
+                          );
+                          if (agreed) void onRequestDocument(invoice.id, kind);
+                        }}
+                      >
+                        {sent
+                          ? `${label}は発送済み`
+                          : requested
+                            ? `${label}は受付済み`
+                            : `${label}を依頼`}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </details>
         );

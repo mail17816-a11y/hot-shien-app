@@ -29,6 +29,8 @@ export type Profile = {
   active: boolean;
   deleted_at?: string | null;
   auth_valid_after?: number;
+  mail_invoice?: boolean;
+  mail_receipt?: boolean;
 };
 export type Property = {
   id: string;
