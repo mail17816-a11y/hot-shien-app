@@ -12,6 +12,14 @@ import ScreenNavigation from "./ScreenNavigation";
 import ReportEditor from "./ReportEditor";
 import PropertyRegistration from "./PropertyRegistration";
 import { CustomerInvoiceList, CustomerReportList } from "./CustomerLists";
+import BillingDocumentManagement from "./BillingDocumentManagement";
+import type {
+  BillingDocumentAction,
+  BillingDocumentKind,
+  BillingDocumentTask,
+  ShippingImportResult,
+  ShippingPreferenceRow,
+} from "./billingDocuments";
 import PropertyCsvImport from "./PropertyCsvImport";
 import LedgerComparisonPanel from "./LedgerComparisonPanel";
 import {
@@ -175,6 +183,7 @@ function screensFor(role?: Profile["role"]) {
           ["users", "ユーザー管理"],
           ["expenses", "実費管理"],
           ["monthly-billing", "月次請求"],
+          ["billing-documents", "請求書類管理"],
           ["billing", "契約・顧客別請求"],
           ["service-rates", "共通料金表"],
         ]
@@ -219,6 +228,9 @@ export default function App() {
   const [invoiceCorrections, setInvoiceCorrections] = useState<
     InvoiceLineCorrection[]
   >([]);
+  const [billingDocumentTasks, setBillingDocumentTasks] = useState<
+    BillingDocumentTask[] | null
+  >(null);
   const [focusedReportId, setFocusedReportId] = useState("");
   const [focusedInboxEntry, setFocusedInboxEntry] =
     useState<InboxTarget | null>(null);
@@ -345,6 +357,7 @@ export default function App() {
       setWorkMonth(tokyoDate().slice(0, 7));
       setExpenseCorrections([]);
       setInvoiceCorrections([]);
+      setBillingDocumentTasks(null);
       setFocusedReportId("");
       setFocusedInboxEntry(null);
       lastReportHash.current = "";
@@ -630,6 +643,7 @@ export default function App() {
       expenseRows,
       correctionRows,
       invoiceCorrectionRows,
+      documentTasks,
       subjects,
       items,
       results,
@@ -671,6 +685,14 @@ export default function App() {
         "created_at",
         false,
       ),
+      p.data.role === "worker"
+        ? null
+        : allRows<BillingDocumentTask>(
+            "billing_document_tasks",
+            "period",
+            false,
+            ["customer_id"],
+          ).catch(() => null),
       allRows<InspectionSubject>("inspection_subjects", "sort_order"),
       allRows<InspectionItem>("inspection_items", "sort_order"),
       allRows<InspectionResult>("report_inspection_results", "item_id", true, [
@@ -689,6 +711,7 @@ export default function App() {
     setExpenses(expenseRows);
     setExpenseCorrections(correctionRows);
     setInvoiceCorrections(invoiceCorrectionRows);
+    setBillingDocumentTasks(documentTasks);
     setInspectionSubjects(subjects);
     setInspectionItems(items);
     setInspectionResults(results);
@@ -952,6 +975,46 @@ export default function App() {
       throw new Error("番号を提案できませんでした。再度お試しください。");
     return identifier;
   }
+  async function importShippingPreferences(rows: ShippingPreferenceRow[]) {
+    let imported: ShippingImportResult[] | null = null;
+    const saved = await action(async () => {
+      const { data, error } = await db!.rpc(
+        "import_billing_document_preferences",
+        { p_rows: rows },
+      );
+      if (error) throw error;
+      imported = data as ShippingImportResult[];
+    });
+    return saved ? imported : null;
+  }
+
+  function requestBillingDocument(
+    invoiceId: string,
+    kind: BillingDocumentKind,
+  ) {
+    return action(async () => {
+      const { error } = await db!.rpc("request_billing_document", {
+        p_invoice: invoiceId,
+        p_kind: kind,
+      });
+      if (error) throw error;
+    });
+  }
+
+  function manageBillingDocument(
+    task: BillingDocumentTask,
+    operation: BillingDocumentAction,
+  ) {
+    return action(async () => {
+      const { error } = await db!.rpc("manage_billing_document_task", {
+        p_customer: task.customer_id,
+        p_period: task.period,
+        p_action: operation,
+      });
+      if (error) throw error;
+    });
+  }
+
   async function importPropertyCsv(rows: PropertyCsvRow[]) {
     const operationGeneration = generation.current;
     let imported: PropertyCsvResult[] | null = null;
@@ -1554,6 +1617,9 @@ export default function App() {
                 invoices={invoices}
                 lines={invoiceLines}
                 corrections={invoiceCorrections}
+                documentTasks={billingDocumentTasks}
+                busy={busy}
+                onRequestDocument={requestBillingDocument}
               />
             )}
             {tab === "schedule" && profile.role !== "customer" && (
@@ -1947,6 +2013,18 @@ export default function App() {
                   />
                 )}
               </>
+            )}
+            {tab === "billing-documents" && profile.role === "admin" && (
+              <BillingDocumentManagement
+                month={billingMonth}
+                onMonth={setBillingMonth}
+                people={people}
+                invoices={invoices}
+                tasks={billingDocumentTasks}
+                busy={busy || monthlyWorking}
+                onImport={importShippingPreferences}
+                onAction={manageBillingDocument}
+              />
             )}
             {tab === "service-rates" && profile.role === "admin" && (
               <ServiceRates

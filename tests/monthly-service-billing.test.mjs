@@ -22,6 +22,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const pricingMigration = "20261217035859_pricing_configuration.sql";
   const extraWorkMigration = "20261217043639_approved_extra_work.sql";
   const ownershipMigration = "20261221025823_report_customer_ownership.sql";
+  const documentMigration = "20261221060638_billing_document_requests.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -92,7 +93,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name !== quantitiesMigration &&
           name !== pricingMigration &&
           name !== extraWorkMigration &&
-          name !== ownershipMigration,
+          name !== ownershipMigration &&
+          name !== documentMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -416,14 +418,14 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
             )
           ).rows[0].data,
       );
-    const bulkCreate = (user, rows) =>
+    const bulkCreate = (user, rows, period = month) =>
       as(
         user,
         async () =>
           (
             await db.query(
               "select public.create_monthly_billing_drafts($1,$2) as data",
-              [month, JSON.stringify(rows)],
+              [period, JSON.stringify(rows)],
             )
           ).rows[0].data,
       );
@@ -1148,6 +1150,147 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       { item: "送料", amount_yen: 420 },
     ]);
     await action(admin, "publish", { id: formerInvoice });
+
+    await db.exec(
+      await readFile(new URL(documentMigration, directory), "utf8"),
+    );
+    const documentMonth = "2091-01-01";
+    const anotherExpense = id(167);
+    await db.query(
+      "insert into public.report_expenses(id,report_id,item,amount_yen) values($1,$2,'転送料',500)",
+      [anotherExpense, historical],
+    );
+    const importPreferences = (user, entries) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query(
+              "select public.import_billing_document_preferences($1) as result",
+              [JSON.stringify(entries)],
+            )
+          ).rows[0].result,
+      );
+    const ownerNumber = (
+      await db.query(
+        "select customer_number from public.profiles where id=$1",
+        [customer],
+      )
+    ).rows[0].customer_number;
+    const settings = {
+      row_number: 2,
+      customer_number: ownerNumber,
+      mail_invoice: true,
+      mail_receipt: true,
+    };
+    await assert.rejects(importPreferences(worker, [settings]), /管理者権限/);
+    assert.deepEqual(
+      (
+        await importPreferences(admin, [
+          settings,
+          { ...settings, row_number: 3, customer_number: "UNKNOWN" },
+        ])
+      ).map((r) => r.status),
+      ["updated", "skipped"],
+    );
+    assert.deepEqual(
+      (
+        await importPreferences(admin, [
+          settings,
+          { ...settings, row_number: 3 },
+        ])
+      ).map((r) => r.status),
+      ["skipped", "skipped"],
+    );
+    const documentExpense = (await bulkPreview(admin, documentMonth))
+      .find((r) => r.customer_id === customer)
+      .expenses.find((e) => e.id === anotherExpense);
+    const [createdDocumentInvoice] = await bulkCreate(
+      admin,
+      [{ customer_id: customer, expenses: [documentExpense] }],
+      documentMonth,
+    );
+    assert.equal(createdDocumentInvoice.status, "created");
+    const documentInvoice = createdDocumentInvoice.invoice_id;
+    const visibleTasks = (user) =>
+      as(
+        user,
+        async () =>
+          (
+            await db.query(
+              "select * from public.billing_document_tasks where period=$1",
+              [documentMonth],
+            )
+          ).rows,
+      );
+    assert.deepEqual(await visibleTasks(customer), []);
+    assert.deepEqual(await visibleTasks(worker), []);
+    assert.equal((await visibleTasks(admin))[0].invoice_requested, true);
+    assert.equal((await visibleTasks(admin))[0].receipt_requested, true);
+    const documents = (user, operation) =>
+      as(user, () =>
+        db.query("select public.manage_billing_document_task($1,$2,$3)", [
+          customer,
+          documentMonth,
+          operation,
+        ]),
+      );
+    await assert.rejects(documents(customer, "paid"), /管理者権限/);
+    await assert.rejects(documents(admin, "send_receipt"), /入金確認/);
+    await documents(admin, "paid");
+    await documents(admin, "send_receipt");
+    const sent = await visibleTasks(admin);
+    await importPreferences(admin, [
+      { ...settings, mail_invoice: false, mail_receipt: false },
+    ]);
+    const rebuild = () =>
+      action(admin, "invoice", {
+        customer_id: customer,
+        period: documentMonth,
+        expense_ids: [anotherExpense],
+      });
+    assert.equal(await rebuild(), documentInvoice);
+    assert.deepEqual(await visibleTasks(admin), sent);
+    const requestDocument = (user, invoiceId, kind) =>
+      as(user, () =>
+        db.query("select public.request_billing_document($1,$2)", [
+          invoiceId,
+          kind,
+        ]),
+      );
+    await assert.rejects(
+      requestDocument(customer, documentInvoice, "invoice"),
+      /見つかりません/,
+    );
+    await action(admin, "publish", { id: documentInvoice });
+    await assert.rejects(
+      requestDocument(other, documentInvoice, "invoice"),
+      /見つかりません/,
+    );
+    await requestDocument(customer, documentInvoice, "receipt");
+    await requestDocument(customer, documentInvoice, "receipt");
+    assert.deepEqual(await visibleTasks(customer), sent);
+    assert.deepEqual(await visibleTasks(other), []);
+    await action(admin, "cancel", {
+      id: documentInvoice,
+      customer_id: customer,
+    });
+    assert.notEqual(await rebuild(), documentInvoice);
+    assert.deepEqual(await visibleTasks(admin), sent);
+
+    await requestDocument(customer, formerInvoice, "invoice");
+    const optionalTask = (
+      await as(customer, () =>
+        db.query(
+          "select invoice_requested,receipt_requested from public.billing_document_tasks where period=$1",
+          [period],
+        ),
+      )
+    ).rows[0];
+    assert.deepEqual(optionalTask, {
+      invoice_requested: true,
+      receipt_requested: false,
+    });
   } finally {
     await db.close();
   }
