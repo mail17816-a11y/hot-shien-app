@@ -1152,6 +1152,12 @@ fieldset {
 .month-invoice-table > tbody > tr > td[colspan] {
   white-space: normal;
 }
+.billing-document-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
 .billing-section-switch {
   margin-bottom: 20px;
 }

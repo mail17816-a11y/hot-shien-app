@@ -23,6 +23,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const extraWorkMigration = "20261217043639_approved_extra_work.sql";
   const ownershipMigration = "20261221025823_report_customer_ownership.sql";
   const documentMigration = "20261221062031_billing_document_requests.sql";
+  const undoDocumentMigration =
+    "20261224022227_billing_document_status_undo.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
@@ -94,7 +96,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name !== pricingMigration &&
           name !== extraWorkMigration &&
           name !== ownershipMigration &&
-          name !== documentMigration,
+          name !== documentMigration &&
+          name !== undoDocumentMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -1154,6 +1157,9 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     await db.exec(
       await readFile(new URL(documentMigration, directory), "utf8"),
     );
+    await db.exec(
+      await readFile(new URL(undoDocumentMigration, directory), "utf8"),
+    );
     const documentMonth = "2091-01-01";
     const anotherExpense = id(167);
     await db.query(
@@ -1277,6 +1283,26 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
     });
     assert.notEqual(await rebuild(), documentInvoice);
     assert.deepEqual(await visibleTasks(admin), sent);
+
+    await assert.rejects(
+      documents(customer, "undo_receipt_sent"),
+      /管理者権限/,
+    );
+    await assert.rejects(documents(admin, "undo_paid"), /領収書の発送状況/);
+    await documents(admin, "send_invoice");
+    assert.ok((await visibleTasks(admin))[0].invoice_sent_at);
+    await documents(admin, "undo_invoice_sent");
+    assert.deepEqual(await visibleTasks(admin), sent);
+    await documents(admin, "undo_receipt_sent");
+    assert.deepEqual(await visibleTasks(admin), [
+      { ...sent[0], receipt_sent_at: null },
+    ]);
+    await documents(admin, "undo_paid");
+    await documents(admin, "undo_paid");
+    assert.deepEqual(await visibleTasks(admin), [
+      { ...sent[0], paid_at: null, receipt_sent_at: null },
+    ]);
+    await assert.rejects(documents(admin, "send_receipt"), /入金確認/);
 
     await requestDocument(customer, formerInvoice, "invoice");
     const optionalTask = (
