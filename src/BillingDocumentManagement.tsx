@@ -17,6 +17,26 @@ function shippingDate(value: string) {
   }).format(new Date(value));
 }
 
+const documentActions = {
+  paid: { label: "入金を確認" },
+  send_invoice: { label: "発送済みにする", name: "請求書を発送済みにする" },
+  send_receipt: { label: "発送済みにする", name: "領収書を発送済みにする" },
+  undo_paid: { label: "元に戻す", name: "入金確認を元に戻す" },
+  undo_invoice_sent: { label: "元に戻す", name: "請求書の発送状況を元に戻す" },
+  undo_receipt_sent: { label: "元に戻す", name: "領収書の発送状況を元に戻す" },
+} satisfies Record<BillingDocumentAction, { label: string; name?: string }>;
+
+function shippingStatus(
+  date: string | null,
+  undo: "undo_invoice_sent" | "undo_receipt_sent",
+  send: "send_invoice" | "send_receipt",
+) {
+  return {
+    text: date ? `発送済み ${shippingDate(date)}` : "未発送",
+    operation: date ? undo : send,
+  };
+}
+
 export default function BillingDocumentManagement({
   month,
   onMonth,
@@ -124,73 +144,67 @@ export default function BillingDocumentManagement({
               </thead>
               <tbody>
                 {rows.map((task) => {
-                  const canUpdate =
-                    !busy && activeInvoices.has(task.customer_id);
+                  const hasInvoice = activeInvoices.has(task.customer_id);
+                  function statusControl(
+                    text: string,
+                    operation: BillingDocumentAction,
+                  ) {
+                    const action = documentActions[operation];
+                    return (
+                      <div className="billing-document-status">
+                        <span>{text}</span>
+                        <button
+                          type="button"
+                          className="quiet"
+                          aria-label={
+                            "name" in action ? action.name : undefined
+                          }
+                          disabled={
+                            busy ||
+                            (!hasInvoice && !operation.startsWith("undo_"))
+                          }
+                          onClick={() => void onAction(task, operation)}
+                        >
+                          {action.label}
+                        </button>
+                      </div>
+                    );
+                  }
+                  const invoice = shippingStatus(
+                    task.invoice_sent_at,
+                    "undo_invoice_sent",
+                    "send_invoice",
+                  );
+                  const receipt = shippingStatus(
+                    task.receipt_sent_at,
+                    "undo_receipt_sent",
+                    "send_receipt",
+                  );
                   return (
                     <tr key={task.customer_id}>
                       <th scope="row">
                         {numbers.get(task.customer_id) ?? "顧客番号不明"}
-                        {!activeInvoices.has(task.customer_id) && (
-                          <small>有効な請求データなし</small>
-                        )}
+                        {!hasInvoice && <small>有効な請求データなし</small>}
                       </th>
                       <td>
-                        {task.paid_at ? (
-                          `確認済み ${shippingDate(task.paid_at)}`
-                        ) : (
-                          <>
-                            <div>未確認</div>
-                            <button
-                              className="quiet"
-                              disabled={!canUpdate}
-                              onClick={() => void onAction(task, "paid")}
-                            >
-                              入金を確認
-                            </button>
-                          </>
-                        )}
+                        {task.paid_at
+                          ? statusControl(
+                              `確認済み ${shippingDate(task.paid_at)}`,
+                              "undo_paid",
+                            )
+                          : statusControl("未確認", "paid")}
                       </td>
                       <td>
-                        {!task.invoice_requested ? (
-                          "—"
-                        ) : task.invoice_sent_at ? (
-                          `発送済み ${shippingDate(task.invoice_sent_at)}`
-                        ) : (
-                          <>
-                            <div>未発送</div>
-                            <button
-                              className="quiet"
-                              disabled={!canUpdate}
-                              onClick={() =>
-                                void onAction(task, "send_invoice")
-                              }
-                            >
-                              発送済みにする
-                            </button>
-                          </>
-                        )}
+                        {task.invoice_requested
+                          ? statusControl(invoice.text, invoice.operation)
+                          : "—"}
                       </td>
                       <td>
-                        {!task.receipt_requested ? (
-                          "—"
-                        ) : task.receipt_sent_at ? (
-                          `発送済み ${shippingDate(task.receipt_sent_at)}`
-                        ) : !task.paid_at ? (
-                          "入金待ち"
-                        ) : (
-                          <>
-                            <div>未発送</div>
-                            <button
-                              className="quiet"
-                              disabled={!canUpdate}
-                              onClick={() =>
-                                void onAction(task, "send_receipt")
-                              }
-                            >
-                              発送済みにする
-                            </button>
-                          </>
-                        )}
+                        {!task.receipt_requested
+                          ? "—"
+                          : !task.paid_at
+                            ? "入金待ち"
+                            : statusControl(receipt.text, receipt.operation)}
                       </td>
                     </tr>
                   );
@@ -235,7 +249,7 @@ export default function BillingDocumentManagement({
             </ul>
           </div>
         )}
-        <div className="inbox-scroll">
+        <div className="inbox-scroll shipping-preferences-table">
           <table className="inbox-table month-invoice-table">
             <thead>
               <tr>

@@ -2,7 +2,13 @@ import { normalizeLoginId } from "./login.ts";
 import { csvFields, propertyCsvMaxRows } from "./propertyCsv.ts";
 
 export type BillingDocumentKind = "invoice" | "receipt";
-export type BillingDocumentAction = "paid" | "send_invoice" | "send_receipt";
+export type BillingDocumentAction =
+  | "paid"
+  | "send_invoice"
+  | "send_receipt"
+  | "undo_paid"
+  | "undo_invoice_sent"
+  | "undo_receipt_sent";
 
 export type BillingDocumentTask = {
   customer_id: string;
