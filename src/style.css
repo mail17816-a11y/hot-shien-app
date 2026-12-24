@@ -1158,6 +1158,9 @@ fieldset {
   gap: 8px;
   white-space: nowrap;
 }
+.shipping-preferences-table {
+  margin-top: 16px;
+}
 .billing-section-switch {
   margin-bottom: 20px;
 }

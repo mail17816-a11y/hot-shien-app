@@ -249,7 +249,7 @@ export default function BillingDocumentManagement({
             </ul>
           </div>
         )}
-        <div className="inbox-scroll">
+        <div className="inbox-scroll shipping-preferences-table">
           <table className="inbox-table month-invoice-table">
             <thead>
               <tr>
