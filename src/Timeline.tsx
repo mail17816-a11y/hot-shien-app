@@ -335,6 +335,9 @@ export default function Timeline({
           const topicKey = `${entry.type}:${r.id}`;
           const reportExpenses =
             entry.type === "report" ? expensesByReport.get(r.id) || [] : [];
+          const fromCustomer =
+            entry.type === "request" ||
+            (entry.type === "message" && entry.data.author_role === "customer");
           const own =
             entry.type === "request"
               ? entry.data.customer_id === profile.id
@@ -351,7 +354,7 @@ export default function Timeline({
                     : "TOIRO · 作業報告";
           return (
             <article
-              className={`chat-entry ${own ? "own" : ""}`}
+              className={fromCustomer ? "chat-entry from-customer" : "chat-entry"}
               key={`${entry.type}:${r.id}`}
               id={`${entry.type}-${r.id}`}
             >

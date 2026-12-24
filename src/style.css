@@ -501,11 +501,11 @@ fieldset {
   border: 2px solid #f6f7f3;
   border-radius: 50%;
 }
-.chat-entry.own {
+.chat-entry.from-customer {
   margin-left: auto;
   margin-right: 0;
 }
-.chat-entry.own:before {
+.chat-entry.from-customer:before {
   display: none;
 }
 .chat-sender {
@@ -519,13 +519,13 @@ fieldset {
   padding: 19px 22px;
   border-radius: 4px 16px 16px 16px;
 }
-.own .chat-bubble {
+.from-customer .chat-bubble {
   background: #eaf3e5;
   border-color: #d6e4cc;
   border-radius: 16px 4px 16px 16px;
 }
-.own .chat-sender,
-.own > time {
+.from-customer .chat-sender,
+.from-customer > time {
   text-align: right;
 }
 .chat-entry > time {
