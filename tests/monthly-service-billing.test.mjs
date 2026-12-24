@@ -24,7 +24,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const ownershipMigration = "20261221025823_report_customer_ownership.sql";
   const documentMigration = "20261221062031_billing_document_requests.sql";
   const undoDocumentMigration =
-    "20261224022227_billing_document_status_undo.sql";
+    "20261224023147_billing_document_status_undo.sql";
   async function as(user, fn) {
     await db.exec(`begin; set local role authenticated;
       set local request.jwt.claim.sub='${user}';
