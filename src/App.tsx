@@ -12,6 +12,7 @@ import ScreenNavigation from "./ScreenNavigation";
 import ReportEditor from "./ReportEditor";
 import PropertyRegistration from "./PropertyRegistration";
 import { CustomerInvoiceList, CustomerReportList } from "./CustomerLists";
+import { maxReportPhotos, validReportPhoto } from "./reportPhotos";
 import BillingDocumentManagement from "./BillingDocumentManagement";
 import type {
   BillingDocumentAction,
@@ -1141,6 +1142,7 @@ export default function App() {
     data: ReportSave,
     files: File[],
     expenses: { item: string; amount_yen: number }[],
+    relatedFiles: Record<string, File[]>,
   ) {
     return action(async () => {
       const operationGeneration = generation.current;
@@ -1148,16 +1150,14 @@ export default function App() {
         if (operationGeneration !== generation.current)
           throw new Error("ログイン状態が変わったため操作を中断しました。");
       }
-      if (data.photo_paths.length + files.length > 10)
-        throw new Error("写真は合計10枚までです。");
+      if (data.photo_paths.length + files.length > maxReportPhotos)
+        throw new Error(`報告全体の写真は合計${maxReportPhotos}枚までです。`);
       if (
-        files.some(
-          (file) =>
-            file.size > 10 * 1024 * 1024 ||
-            !["image/jpeg", "image/png", "image/webp"].includes(file.type),
+        [...files, ...Object.values(relatedFiles).flat()].some(
+          (file) => !validReportPhoto(file),
         )
       )
-        throw new Error("写真は10MB以下のJPEG・PNG・WebPを選んでください。");
+        throw new Error("画像は500KB以下のJPEG・PNG・WebPにしてください。");
       const creating = !data.id;
       let id = data.id || crypto.randomUUID(),
         revision = data.revision;
@@ -1181,8 +1181,9 @@ export default function App() {
         setEditingReportId(id);
         setReportEditorOpen(true);
       }
-      try {
-        for (const file of files) {
+      async function uploadPhotos(selected: File[]) {
+        const paths: string[] = [];
+        for (const file of selected) {
           requireSameSession();
           const path = `${id}/${crypto.randomUUID()}`;
           const result = await db!.storage
@@ -1190,6 +1191,25 @@ export default function App() {
             .upload(path, file, { contentType: file.type });
           if (result.error) throw result.error;
           uploaded.push(path);
+          paths.push(path);
+        }
+        return paths;
+      }
+      try {
+        const reportPhotoPaths = [
+          ...data.photo_paths,
+          ...(await uploadPhotos(files)),
+        ];
+        const results: InspectionResult[] = [];
+        for (const row of data.results) {
+          const added = relatedFiles[row.item_id] ?? [];
+          results.push({
+            ...row,
+            related_photo_paths: [
+              ...(row.related_photo_paths ?? []),
+              ...(await uploadPhotos(added)),
+            ],
+          });
         }
         requireSameSession();
         const saved = await db!.rpc("save_patrol_report", {
@@ -1197,7 +1217,8 @@ export default function App() {
             ...data,
             id,
             revision,
-            photo_paths: [...data.photo_paths, ...uploaded],
+            photo_paths: reportPhotoPaths,
+            results,
             reason: creating
               ? data.publication_status === "published"
                 ? "初回公開"
@@ -1214,7 +1235,7 @@ export default function App() {
         ]);
         setInspectionResults((old) => [
           ...old.filter((row) => row.report_id !== id),
-          ...data.results.map((row) => ({ ...row, report_id: id })),
+          ...results.map((row) => ({ ...row, report_id: id })),
         ]);
       } catch (error) {
         if (uploaded.length)

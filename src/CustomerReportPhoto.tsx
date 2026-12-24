@@ -4,9 +4,13 @@ import { supabase } from "./supabase";
 export default function CustomerReportPhoto({
   path,
   alt,
+  onOpen,
+  plain,
 }: {
   path: string;
   alt: string;
+  onOpen?: () => void;
+  plain?: boolean;
 }) {
   const anchor = useRef<HTMLSpanElement>(null);
   const [photo, setPhoto] = useState<string | null | undefined>();
@@ -52,9 +56,17 @@ export default function CustomerReportPhoto({
   return (
     <span ref={anchor} className="customer-report-photo">
       {photo ? (
-        <a href={photo} target="_blank" rel="noreferrer">
+        onOpen ? (
+          <button type="button" className="report-thumbnail" onClick={onOpen}>
+            <img src={photo} alt={alt} />
+          </button>
+        ) : plain ? (
           <img src={photo} alt={alt} />
-        </a>
+        ) : (
+          <a href={photo} target="_blank" rel="noreferrer">
+            <img src={photo} alt={alt} />
+          </a>
+        )
       ) : (
         <small>
           {alt}（{photo === null ? "取得できません" : "読み込み待ち"}）
