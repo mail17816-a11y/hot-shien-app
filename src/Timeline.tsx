@@ -85,7 +85,6 @@ export type Message = {
   created_at: string;
 };
 export type Post = { kind: string; workKind: string; body: string };
-const roles = { admin: "管理者", worker: "作業者", customer: "顧客" };
 const displayTypes = [
   ["report", "作業報告"],
   ["invoice", "請求情報"],
@@ -338,31 +337,24 @@ export default function Timeline({
           const fromCustomer =
             entry.type === "request" ||
             (entry.type === "message" && entry.data.author_role === "customer");
-          const own =
-            entry.type === "request"
-              ? entry.data.customer_id === profile.id
-              : entry.data.author_id === profile.id;
-          const sender =
-            entry.type === "message"
-              ? `${roles[entry.data.author_role]}`
-              : own
-                ? "あなた"
-                : entry.type === "request"
-                  ? "顧客"
-                  : entry.type === "invoice"
-                    ? "TOIRO · 料金案内"
-                    : "TOIRO · 作業報告";
+          let sender = "TOIRO";
+          if (fromCustomer) {
+            const authorId =
+              entry.type === "request"
+                ? entry.data.customer_id
+                : entry.data.author_id;
+            sender =
+              authorId === profile.id
+                ? `あなた${entry.type === "message" ? " · 顧客" : ""}`
+                : "顧客";
+          }
           return (
             <article
               className={fromCustomer ? "chat-entry from-customer" : "chat-entry"}
               key={`${entry.type}:${r.id}`}
               id={`${entry.type}-${r.id}`}
             >
-              <div className="chat-sender">
-                {own
-                  ? `あなた${entry.type === "message" ? ` · ${roles[profile.role]}` : ""}`
-                  : sender}
-              </div>
+              <div className="chat-sender">{sender}</div>
               <details
                 className="chat-bubble chat-topic"
                 open={!collapsedTopics.has(topicKey)}
