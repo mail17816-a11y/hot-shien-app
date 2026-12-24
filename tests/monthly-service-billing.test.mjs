@@ -22,7 +22,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const pricingMigration = "20261217035859_pricing_configuration.sql";
   const extraWorkMigration = "20261217043639_approved_extra_work.sql";
   const ownershipMigration = "20261221025823_report_customer_ownership.sql";
-  const mediaMigration = "20261224035940_inspection_related_photos.sql";
+  const mediaMigration = "20261224042317_inspection_related_photos.sql";
   const documentMigration = "20261221062031_billing_document_requests.sql";
   const undoDocumentMigration =
     "20261224023147_billing_document_status_undo.sql";
