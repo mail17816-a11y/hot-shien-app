@@ -20,6 +20,7 @@ export type InspectionResult = {
   result: string | null;
   reason: string;
   memo: string;
+  related_photo_paths?: string[];
 };
 export type ReportRevision = {
   id: string;

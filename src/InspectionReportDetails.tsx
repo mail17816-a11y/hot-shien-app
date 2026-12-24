@@ -1,4 +1,11 @@
 import CustomerReportPhoto from "./CustomerReportPhoto";
+import { useState } from "react";
+import {
+  PhotoSlides,
+  ReportModal,
+  ReportPhotoGallery,
+  type ReportPhoto,
+} from "./ReportPhotoGallery";
 import type { Report } from "./Timeline";
 import { correctionDate } from "./ExpenseCorrectionHistory";
 import {
@@ -13,6 +20,7 @@ export function InspectionReportDetails({
   subjects,
   items,
   results,
+  newPhotos = {},
 }: {
   report: Pick<
     Report,
@@ -29,7 +37,15 @@ export function InspectionReportDetails({
   subjects: InspectionSubject[];
   items: InspectionItem[];
   results: InspectionResult[];
+  newPhotos?: Record<string, File[]>;
 }) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const grouped = new Map(results.map((row) => [row.item_id, row]));
+  const selection = selected ? grouped.get(selected) : undefined;
+  const selectedItem = items.find((item) => item.id === selected);
+  const selectedSubject = subjects.find(
+    (subject) => subject.id === selectedItem?.subject_id,
+  );
   return (
     <div className="inspection-report">
       {report.publication_status === "draft" && (
@@ -52,49 +68,120 @@ export function InspectionReportDetails({
       {report.inspection_version != null && (
         <details>
           <summary>点検結果（{results.length}項目）</summary>
-          {subjects
-            .filter((s) =>
-              items.some(
-                (i) =>
-                  i.subject_id === s.id &&
-                  results.some((r) => r.item_id === i.id),
-              ),
-            )
-            .map((subject) => (
-              <section key={subject.id}>
-                <h3>
-                  {subject.category}：{subject.label}
-                </h3>
-                <dl>
-                  {items
-                    .filter((i) => i.subject_id === subject.id)
-                    .map((item) => {
-                      const row = results.find((r) => r.item_id === item.id);
-                      return (
-                        row && (
-                          <div className="inspection-result" key={item.id}>
-                            <dt>{item.label}</dt>
-                            <dd>
-                              {resultLabel(
-                                row.status === "checked"
-                                  ? row.result
-                                  : row.status,
+          <table className="inspection-summary-table">
+            <thead>
+              <tr>
+                <th scope="col">部位</th>
+                <th scope="col">点検項目・結果</th>
+              </tr>
+            </thead>
+            <tbody>
+              {subjects.map((subject) => {
+                const checks = items.filter(
+                  (item) =>
+                    item.subject_id === subject.id && grouped.has(item.id),
+                );
+                if (!checks.length) return null;
+                return (
+                  <tr key={subject.id}>
+                    <th scope="row">
+                      {subject.category}：{subject.label}
+                    </th>
+                    <td>
+                      <div className="inspection-summary-grid">
+                        {checks.map((item) => {
+                          const row = grouped.get(item.id)!;
+                          const count =
+                            (row.related_photo_paths?.length ?? 0) +
+                            (newPhotos[item.id]?.length ?? 0);
+                          const attention =
+                            row.status === "checked" &&
+                            (row.result === "present" ||
+                              (item.result_kind === "severity" &&
+                                ["little", "many", "very_many"].includes(
+                                  row.result ?? "",
+                                )));
+                          const detail =
+                            attention ||
+                            !!row.memo ||
+                            !!row.reason ||
+                            count > 0;
+                          const content = (
+                            <>
+                              <strong>{item.label}</strong>
+                              <span>
+                                {resultLabel(
+                                  row.status === "checked"
+                                    ? row.result
+                                    : row.status,
+                                )}
+                              </span>
+                              {(count > 0 || row.memo || row.reason) && (
+                                <small>
+                                  {[
+                                    row.memo && "メモ",
+                                    row.reason && "理由",
+                                    count > 0 && `画像 ${count}枚`,
+                                  ]
+                                    .filter(Boolean)
+                                    .join("・")}
+                                </small>
                               )}
-                              {row.reason && (
-                                <p className="body">理由：{row.reason}</p>
-                              )}
-                              {row.memo && (
-                                <p className="body">メモ：{row.memo}</p>
-                              )}
-                            </dd>
-                          </div>
-                        )
-                      );
-                    })}
-                </dl>
-              </section>
-            ))}
+                            </>
+                          );
+                          const className = attention
+                            ? "inspection-summary-item inspection-attention"
+                            : "inspection-summary-item";
+                          return detail ? (
+                            <button
+                              key={item.id}
+                              type="button"
+                              className={className}
+                              onClick={() => setSelected(item.id)}
+                            >
+                              {content}
+                            </button>
+                          ) : (
+                            <div key={item.id} className={className}>
+                              {content}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </details>
+      )}
+      {selection && selectedItem && (
+        <ReportModal
+          title={`${selectedSubject?.label ?? ""}：${selectedItem.label}`}
+          onClose={() => setSelected(null)}
+        >
+          <p>
+            結果：
+            {resultLabel(
+              selection.status === "checked"
+                ? selection.result
+                : selection.status,
+            )}
+          </p>
+          {selection.reason && <p className="body">理由：{selection.reason}</p>}
+          <p className="body">
+            {selection.memo ? `メモ：${selection.memo}` : "メモはありません。"}
+          </p>
+          <PhotoSlides
+            photos={
+              [
+                ...(selection.related_photo_paths ?? []),
+                ...(newPhotos[selectedItem.id] ?? []),
+              ] as ReportPhoto[]
+            }
+          />
+        </ReportModal>
       )}
     </div>
   );
@@ -160,11 +247,17 @@ function RevisionValue({
   if (field.startsWith("check:") && value && typeof value === "object") {
     const row = value as InspectionResult;
     return (
-      <p className="body">
-        {resultLabel(row.status === "checked" ? row.result : row.status)}
-        {row.reason ? `／理由：${row.reason}` : ""}
-        {row.memo ? `／メモ：${row.memo}` : ""}
-      </p>
+      <>
+        <p className="body">
+          {resultLabel(row.status === "checked" ? row.result : row.status)}
+          {row.reason ? `／理由：${row.reason}` : ""}
+          {row.memo ? `／メモ：${row.memo}` : ""}
+        </p>
+        <ReportPhotoGallery
+          photos={row.related_photo_paths ?? []}
+          title="履歴の関連画像"
+        />
+      </>
     );
   }
   if (

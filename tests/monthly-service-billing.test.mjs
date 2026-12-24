@@ -22,6 +22,7 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
   const pricingMigration = "20261217035859_pricing_configuration.sql";
   const extraWorkMigration = "20261217043639_approved_extra_work.sql";
   const ownershipMigration = "20261221025823_report_customer_ownership.sql";
+  const mediaMigration = "20261224042317_inspection_related_photos.sql";
   const documentMigration = "20261221062031_billing_document_requests.sql";
   const undoDocumentMigration =
     "20261224023147_billing_document_status_undo.sql";
@@ -97,7 +98,8 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
           name !== extraWorkMigration &&
           name !== ownershipMigration &&
           name !== documentMigration &&
-          name !== undoDocumentMigration,
+          name !== undoDocumentMigration &&
+          name !== mediaMigration,
       )
       .sort()) {
       if (file === "003_identifier_only.sql") {
@@ -1317,6 +1319,108 @@ test("保存済みの月別予定・公開済み実施報告・共通料金で�
       invoice_requested: true,
       receipt_requested: false,
     });
+
+    await db.exec(await readFile(new URL(mediaMigration, directory), "utf8"));
+    await db.exec(
+      "alter table storage.objects add column metadata jsonb; grant delete on storage.objects to authenticated",
+    );
+    const photoReport = id(171);
+    const fullPhotos = Array.from(
+      { length: 16 },
+      (_, i) => `${photoReport}/report-${i}`,
+    );
+    const relatedPhotos = Array.from(
+      { length: 17 },
+      (_, i) => `${photoReport}/related-${i}`,
+    );
+    const tooLarge = `${photoReport}/oversized`;
+    await db.query(
+      "insert into storage.objects(bucket_id,name,metadata) select 'report-photos', name, jsonb_build_object('size',case when name=$2 then 500001 else 500000 end) from unnest($1::text[]) name",
+      [[...fullPhotos, ...relatedPhotos, tooLarge], tooLarge],
+    );
+    const checks = (
+      await db.query(
+        "select i.id as item_id, 'not_performed'::text as status, null::text as result, ''::text as memo, ''::text as reason from public.inspection_items i join public.inspection_subjects s on s.id=i.subject_id where s.template_version=(select max(template_version) from public.inspection_subjects) order by i.id",
+      )
+    ).rows;
+    assert.ok(checks.length);
+    const inspectionData = {
+      performed_on: yesterday,
+      work_status: "not_performed",
+      not_performed_reason: "画像表示の確認",
+    };
+    const withRelated = (paths) => [
+      { ...checks[0], related_photo_paths: paths },
+      ...checks.slice(1),
+    ];
+    const savePhotos = (photo_paths, results, fields = {}) =>
+      report("定期巡回", photoReport, "published", "定期巡回", {
+        ...inspectionData,
+        ...fields,
+        photo_paths,
+        results,
+      });
+    await assert.rejects(
+      savePhotos(fullPhotos, withRelated(relatedPhotos)),
+      /15枚/,
+    );
+    await assert.rejects(
+      savePhotos(fullPhotos.slice(0, 15), withRelated([tooLarge])),
+      /500KB/,
+    );
+    await assert.rejects(
+      savePhotos(
+        fullPhotos.slice(0, 15),
+        withRelated([`${historical}/historical`]),
+      ),
+      /この報告/,
+    );
+    const allPhotos = fullPhotos.slice(0, 15);
+    const createdPhotoReport = await savePhotos(
+      allPhotos,
+      withRelated(relatedPhotos),
+    );
+    assert.deepEqual(createdPhotoReport.photo_paths, allPhotos);
+    const customerPhotos = (who) =>
+      as(
+        who,
+        async () =>
+          (
+            await db.query(
+              "select name from storage.objects where name=any($1::text[])",
+              [relatedPhotos],
+            )
+          ).rows.length,
+      );
+    assert.equal(await customerPhotos(customer), 17);
+    assert.equal(await customerPhotos(other), 0);
+    const keptPhotoReport = await savePhotos(allPhotos, checks, {
+      revision: createdPhotoReport.revision,
+      reason: "旧画面で保存",
+    });
+    const savedLinks = (
+      await db.query(
+        "select related_photo_paths from public.report_inspection_results where report_id=$1 and item_id=$2",
+        [photoReport, checks[0].item_id],
+      )
+    ).rows[0];
+    assert.deepEqual(savedLinks.related_photo_paths, relatedPhotos);
+    await savePhotos(allPhotos, withRelated([]), {
+      revision: keptPhotoReport.revision,
+      reason: "関連画像の訂正",
+    });
+    assert.equal(await customerPhotos(customer), 17);
+    assert.equal(await customerPhotos(other), 0);
+    assert.equal(
+      (
+        await as(admin, () =>
+          db.query("delete from storage.objects where name=$1 returning id", [
+            relatedPhotos[0],
+          ]),
+        )
+      ).rows.length,
+      0,
+    );
   } finally {
     await db.close();
   }

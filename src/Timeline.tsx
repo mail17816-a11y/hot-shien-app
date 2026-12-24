@@ -1,4 +1,4 @@
-import CustomerReportPhoto from "./CustomerReportPhoto";
+import { ReportPhotoGallery } from "./ReportPhotoGallery";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { buildTimeline, type InboxTarget } from "./feed";
 import { handlingStatus, handlingStatuses } from "./contactStatus";
@@ -490,42 +490,9 @@ export default function Timeline({
                     <BillingNotice />
                   </section>
                 )}
-                {entry.type === "report" &&
-                  authenticatedPhotos &&
-                  entry.data.photo_paths.length > 0 && (
-                    <div className="photos">
-                      {entry.data.photo_paths.map((path, index) => (
-                        <CustomerReportPhoto
-                          key={path}
-                          path={path}
-                          alt={`${r.kind}の報告写真 ${index + 1}`}
-                        />
-                      ))}
-                    </div>
-                  )}
-                {entry.type === "report" &&
-                  !authenticatedPhotos &&
-                  !!entry.data.urls?.length && (
-                    <div className="photos">
-                      {entry.data.urls.map(
-                        (url, index) =>
-                          url && (
-                            <a
-                              href={url}
-                              target="_blank"
-                              rel="noreferrer"
-                              key={url}
-                            >
-                              <img
-                                src={url}
-                                alt={`${r.kind}の報告写真 ${index + 1}`}
-                                loading="lazy"
-                              />
-                            </a>
-                          ),
-                      )}
-                    </div>
-                  )}
+                {entry.type === "report" && (
+                  <ReportPhotoGallery photos={entry.data.photo_paths} />
+                )}
                 {entry.type === "report" && (
                   <>
                     <small>

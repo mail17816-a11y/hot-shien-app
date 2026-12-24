@@ -79,7 +79,7 @@ try:
         page.get_by_role('group', name='屋根・変形・傾き', exact=True).locator('input[value="not_performed"]').check()
         page.get_by_label('この項目の未実施理由', exact=True).fill('安全に確認できなかったため')
         png = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aFz8AAAAASUVORK5CYII=')
-        page.get_by_label('写真を追加（合計10枚まで・1枚10MB以下）', exact=True).set_input_files({'name': 'before.png', 'mimeType': 'image/png', 'buffer': png})
+        page.get_by_label('写真を追加（合計15枚まで・1枚500KB以下へ自動縮小）', exact=True).set_input_files({'name': 'before.png', 'mimeType': 'image/png', 'buffer': png})
         upload_allowed = {'value': False}
 
         def control_upload(route):
@@ -94,7 +94,12 @@ try:
         expect(page.locator('.report-editor')).to_have_count(1)
         upload_allowed['value'] = True
         page.get_by_label('編集理由', exact=True).fill('写真を再送')
-        page.get_by_label('写真を追加（合計10枚まで・1枚10MB以下）', exact=True).set_input_files({'name': 'before.png', 'mimeType': 'image/png', 'buffer': png})
+        page.get_by_label('写真を追加（合計15枚まで・1枚500KB以下へ自動縮小）', exact=True).set_input_files({'name': 'before.png', 'mimeType': 'image/png', 'buffer': png})
+        checks.first.locator('..').get_by_role('button',name='関連画像を登録',exact=True).click()
+        related_dialog = page.get_by_role('dialog', name='変形・傾きの関連画像')
+        related_dialog.get_by_label('関連画像を追加（1枚500KB以下へ自動縮小）').set_input_files({'name': 'detail.png', 'mimeType': 'image/png', 'buffer': png})
+        expect(related_dialog.get_by_role('img', name='関連画像 1')).to_be_visible()
+        related_dialog.get_by_role('button', name='反映', exact=True).click()
         page.get_by_role('button', name='下書きを保存', exact=True).click()
         expect(page.locator('.report-list-row')).to_have_count(1)
         expect(page.locator('.report-list-row')).to_contain_text('下書き')
@@ -142,7 +147,11 @@ try:
         page.get_by_label('対象の物件').select_option(label='SAMPLE-P1')
         expect(page.get_by_text('巡回を実施しました。', exact=True)).to_be_visible()
         page.get_by_text('点検結果（40項目）', exact=True).click()
-        expect(page.get_by_text('安全に確認できなかったため', exact=False)).to_be_visible()
+        page.get_by_role('button', name='変形・傾き 未実施 理由・画像 1枚').click()
+        detail = page.get_by_role('dialog', name='屋根：変形・傾き')
+        expect(detail.get_by_text('安全に確認できなかったため', exact=False)).to_be_visible()
+        expect(detail.get_by_role('img',name='写真 1')).to_be_visible()
+        detail.get_by_role('button', name='閉じる', exact=True).click()
         expect(page.get_by_text('点検対象外', exact=True)).to_be_visible()
         expect(page.locator('.chat-tree .photos img')).to_have_count(1)
         image = page.locator('.chat-tree .photos img').first
@@ -158,7 +167,7 @@ try:
         page.get_by_role('group', name='屋根・割れ・欠け', exact=True).locator('input[value="present"]').check()
         page.get_by_role('group', name='屋根・変形・傾き', exact=True).locator('input[value="absent"]').check()
         page.get_by_label('写真1を残す', exact=True).uncheck()
-        page.get_by_label('写真を追加（合計10枚まで・1枚10MB以下）', exact=True).set_input_files({'name': 'after.png', 'mimeType': 'image/png', 'buffer': png})
+        page.get_by_label('写真を追加（合計15枚まで・1枚500KB以下へ自動縮小）', exact=True).set_input_files({'name': 'after.png', 'mimeType': 'image/png', 'buffer': png})
         page.get_by_role('button', name='訂正内容をプレビュー', exact=True).click()
         assert not page.get_by_label('編集理由（顧客にも表示されます）', exact=True).evaluate('(e)=>e.validity.valid')
         page.get_by_label('編集理由（顧客にも表示されます）', exact=True).fill('写真と確認結果を訂正したため')

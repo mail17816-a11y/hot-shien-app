@@ -1121,6 +1121,88 @@ fieldset {
   display: inline-block;
   min-height: 3rem;
 }
+.report-thumbnail {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+}
+.report-media-dialog .section-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.report-slide-image {
+  display: grid;
+  place-items: center;
+  min-height: 10rem;
+  touch-action: pan-y;
+}
+.report-slide-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 62dvh;
+  object-fit: contain;
+}
+.report-slide-image .customer-report-photo {
+  display: grid;
+  place-items: center;
+}
+.report-slide-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+.inspection-summary-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 12px;
+  text-align: start;
+  font-size: 13px;
+}
+.inspection-summary-table th,
+.inspection-summary-table td {
+  padding: 8px;
+  border-bottom: 1px solid #dce5d9;
+  vertical-align: top;
+}
+.inspection-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
+  gap: 6px;
+}
+.inspection-summary-item {
+  display: grid;
+  gap: 4px;
+  padding: 7px 8px;
+  text-align: start;
+  border-radius: 6px;
+  background: #f7faf6;
+  overflow-wrap: anywhere;
+}
+.inspection-attention {
+  color: #792d22;
+  border: 1px solid #dcac9c;
+  background: #fff1eb;
+}
+.related-photo-editor {
+  margin-bottom: 12px;
+}
+@media (max-width: 560px) {
+  .inspection-summary-table th[scope="row"],
+  .inspection-summary-table td {
+    display: block;
+  }
+  .inspection-summary-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
 
 .month-billing-setup > label {
   max-width: 220px;

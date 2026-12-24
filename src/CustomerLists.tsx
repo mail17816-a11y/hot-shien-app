@@ -6,7 +6,7 @@ import {
   type BillingDocumentKind,
   type BillingDocumentTask,
 } from "./billingDocuments";
-import CustomerReportPhoto from "./CustomerReportPhoto";
+import { ReportPhotoGallery } from "./ReportPhotoGallery";
 import ExpenseCorrectionHistory, {
   type ExpenseCorrection,
   type InvoiceLineCorrection,
@@ -88,17 +88,7 @@ function ReportEntry({
             items={items}
             results={results.filter((row) => row.report_id === report.id)}
           />
-          {report.photo_paths.length > 0 && (
-            <div className="photos">
-              {report.photo_paths.map((path, index) => (
-                <CustomerReportPhoto
-                  key={path}
-                  path={path}
-                  alt={report.kind + "の報告写真 " + (index + 1)}
-                />
-              ))}
-            </div>
-          )}
+          <ReportPhotoGallery photos={report.photo_paths} />
           {expenses.length > 0 && (
             <div className="report-expenses">
               <h3>実費請求</h3>

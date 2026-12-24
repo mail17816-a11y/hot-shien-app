@@ -12,7 +12,7 @@ await db.exec(`create role anon;create role authenticated;create role service_ro
  create function auth.jwt() returns jsonb language sql stable as $$select coalesce(nullif(current_setting('request.jwt.claims',true),'')::jsonb,'{}')$$;
  create schema storage;grant usage on schema storage to authenticated;
  create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
- create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text);
+ create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,metadata jsonb);
  create function storage.foldername(text) returns text[] language sql immutable as $$select string_to_array($1,'/')$$;`);
 const directory = new URL("../supabase/migrations/", import.meta.url);
 const migrations = (await readdir(directory))
@@ -41,6 +41,7 @@ await db.query(
   "insert into public.properties(id,property_number,customer_id) values($1,'SAMPLE-P1',$2),($3,'SAMPLE-OTHER',$4)",
   [id(10), users.customer, id(11), users.other],
 );
+await db.exec("update palette_private.property_customer_history set effective_from='2026-01-01T00:00:00+09:00'");
 const bytes = new Map();
 let queue = Promise.resolve();
 function transaction(user, fn) {
@@ -282,10 +283,6 @@ const server = http.createServer(async (req, res) => {
         const path = decodeURIComponent(
           url.pathname.slice((prefix + "report-photos/").length),
         );
-        await db.query(
-          "insert into storage.objects(bucket_id,name) values('report-photos',$1)",
-          [path],
-        );
         let photoBody = body,
           type = req.headers["content-type"];
         if (type?.includes("multipart/form-data")) {
@@ -299,6 +296,10 @@ const server = http.createServer(async (req, res) => {
               break;
             }
         }
+        await db.query(
+          "insert into storage.objects(bucket_id,name,metadata) values('report-photos',$1,jsonb_build_object('size',$2::integer))",
+          [path, photoBody.length],
+        );
         bytes.set(path, { type, body: photoBody });
         return send(200, { Key: "report-photos/" + path, Id: id(100) });
       }

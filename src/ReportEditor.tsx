@@ -1,5 +1,4 @@
 import {
-  useEffect,
   useId,
   useLayoutEffect,
   useRef,
@@ -9,6 +8,16 @@ import {
 import type { Report, Property, WorkRequest } from "./Timeline";
 import { ExpenseInputs, type Expense } from "./Expenses";
 import { InspectionReportDetails } from "./InspectionReportDetails";
+import {
+  ReportModal,
+  ReportPhotoGallery,
+  ReportPhotoImage,
+} from "./ReportPhotoGallery";
+import {
+  maxReportPhotos,
+  reportPhotoTypes,
+  resizeReportPhotos,
+} from "./reportPhotos";
 import {
   resultOptions,
   isLightWork,
@@ -23,18 +32,10 @@ import type { WorkQuote } from "./WorkQuote";
 type PendingReport = {
   data: ReportSave;
   files: File[];
+  relatedFiles: Record<string, File[]>;
   expenses: Pick<Expense, "item" | "amount_yen">[];
 };
 
-function PreviewPhoto({ file }: { file: File }) {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    const objectUrl = URL.createObjectURL(file);
-    setUrl(objectUrl);
-    return () => URL.revokeObjectURL(objectUrl);
-  }, [file]);
-  return url && <img src={url} alt={file.name} />;
-}
 const localTime = (value?: string | null) =>
   value
     ? new Intl.DateTimeFormat("sv-SE", {
@@ -74,6 +75,7 @@ export default function ReportEditor({
     data: ReportSave,
     files: File[],
     expenses: { item: string; amount_yen: number }[],
+    relatedFiles: Record<string, File[]>,
   ) => Promise<boolean>;
   onClose: () => void;
 }) {
@@ -97,6 +99,16 @@ export default function ReportEditor({
       );
   const [checks, setChecks] = useState<Record<string, InspectionResult>>({});
   const [kept, setKept] = useState(report?.photo_paths || []);
+  const [files, setFiles] = useState<File[]>([]);
+  const [relatedFiles, setRelatedFiles] = useState<Record<string, File[]>>({});
+  const [relatedEditor, setRelatedEditor] = useState<{
+    item: InspectionItem;
+    paths: string[];
+    files: File[];
+  } | null>(null);
+  const [processingPhotos, setProcessingPhotos] = useState(false);
+  const resizing = useRef(false);
+  const [photoError, setPhotoError] = useState("");
   const [workUnits, setWorkUnits] = useState(
     report?.work_units?.toString() ?? "",
   );
@@ -135,8 +147,40 @@ export default function ReportEditor({
       ? { ...row, status: "not_performed", result: null, reason: "" }
       : row;
   }
+  async function choosePhotos(input: HTMLInputElement, related: boolean) {
+    if (resizing.current) return;
+    const selected = Array.from(input.files ?? []);
+    input.value = "";
+    if (!selected.length) return;
+    setPhotoError("");
+    if (!related && kept.length + selected.length > maxReportPhotos) {
+      setPhotoError(`報告全体の写真は合計${maxReportPhotos}枚までです。`);
+      return;
+    }
+    resizing.current = true;
+    setProcessingPhotos(true);
+    try {
+      const next = await resizeReportPhotos(selected);
+      if (related)
+        setRelatedEditor(
+          (old) => old && { ...old, files: [...old.files, ...next] },
+        );
+      else {
+        setFiles(next);
+        onChange();
+      }
+    } catch (error) {
+      setPhotoError(
+        error instanceof Error ? error.message : "画像を縮小できませんでした。",
+      );
+    } finally {
+      resizing.current = false;
+      setProcessingPhotos(false);
+    }
+  }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (resizing.current) return;
     setFormError("");
     const form = event.currentTarget,
       data = new FormData(form),
@@ -149,9 +193,10 @@ export default function ReportEditor({
     const selectedResults = inspection
       ? assigned.map((item) => effectiveCheck(item.id))
       : [];
-    const files = data
-      .getAll("photos")
-      .filter((v): v is File => v instanceof File && v.size > 0);
+    if (kept.length + files.length > maxReportPhotos) {
+      setFormError(`報告全体の写真は合計${maxReportPhotos}枚までです。`);
+      return;
+    }
     const costs = data.getAll("expense_item").map((item, i) => ({
       item: String(item).trim(),
       amount_yen: Number(data.getAll("expense_amount")[i]),
@@ -182,6 +227,7 @@ export default function ReportEditor({
         reason,
       },
       files,
+      relatedFiles: inspection ? relatedFiles : {},
       expenses: costs,
     };
     if (wantsPreview) {
@@ -197,19 +243,6 @@ export default function ReportEditor({
         );
         return;
       }
-      if (
-        kept.length + files.length > 10 ||
-        files.some(
-          (file) =>
-            file.size > 10 * 1024 * 1024 ||
-            !["image/jpeg", "image/png", "image/webp"].includes(file.type),
-        )
-      ) {
-        setFormError(
-          "写真は合計10枚までで、1枚10MB以下のJPEG・PNG・WebPを選んでください。",
-        );
-        return;
-      }
       setPreview(pending);
     } else {
       await save(pending);
@@ -217,7 +250,12 @@ export default function ReportEditor({
   }
   async function save(pending: PendingReport) {
     if (busy) return;
-    const saved = await onSave(pending.data, pending.files, pending.expenses);
+    const saved = await onSave(
+      pending.data,
+      pending.files,
+      pending.expenses,
+      pending.relatedFiles,
+    );
     if (saved) onClose();
   }
   return (
@@ -479,6 +517,25 @@ export default function ReportEditor({
                               }
                             />
                           </label>
+                          <button
+                            type="button"
+                            className="quiet"
+                            disabled={processingPhotos}
+                            onClick={() => {
+                              setPhotoError("");
+                              setRelatedEditor({
+                                item,
+                                paths: row.related_photo_paths ?? [],
+                                files: relatedFiles[item.id] ?? [],
+                              });
+                            }}
+                          >
+                            {(row.related_photo_paths?.length ?? 0) +
+                              (relatedFiles[item.id]?.length ?? 0) >
+                            0
+                              ? `関連画像（${(row.related_photo_paths?.length ?? 0) + (relatedFiles[item.id]?.length ?? 0)}枚）`
+                              : "関連画像を登録"}
+                          </button>
                         </div>
                       );
                     })}
@@ -514,14 +571,41 @@ export default function ReportEditor({
             </div>
           )}
           <label>
-            写真を追加（合計10枚まで・1枚10MB以下）
+            写真を追加（合計15枚まで・1枚500KB以下へ自動縮小）
             <input
               type="file"
-              name="photos"
-              accept="image/jpeg,image/png,image/webp"
+              accept={reportPhotoTypes.join(",")}
               multiple
+              disabled={processingPhotos}
+              onChange={(event) =>
+                void choosePhotos(event.currentTarget, false)
+              }
             />
           </label>
+          {processingPhotos && !relatedEditor && (
+            <p role="status">画像を縮小しています。</p>
+          )}
+          {photoError && !relatedEditor && (
+            <p role="alert" className="error">
+              {photoError}
+            </p>
+          )}
+          {files.length > 0 && (
+            <div className="user-actions">
+              <span>追加する写真 {files.length}枚</span>
+              <button
+                type="button"
+                className="quiet"
+                disabled={processingPhotos}
+                onClick={() => {
+                  setFiles([]);
+                  onChange();
+                }}
+              >
+                選択を取り消す
+              </button>
+            </div>
+          )}
           {!report ? (
             <ExpenseInputs />
           ) : (
@@ -545,7 +629,9 @@ export default function ReportEditor({
               <button
                 name="publication_status"
                 value="draft"
-                disabled={busy || (inspection && !canInspect)}
+                disabled={
+                  busy || processingPhotos || (inspection && !canInspect)
+                }
               >
                 下書きを保存
               </button>
@@ -553,7 +639,7 @@ export default function ReportEditor({
             <button
               name="publication_status"
               value="preview"
-              disabled={busy || (inspection && !canInspect)}
+              disabled={busy || processingPhotos || (inspection && !canInspect)}
             >
               {report?.publication_status === "published"
                 ? "訂正内容をプレビュー"
@@ -565,6 +651,97 @@ export default function ReportEditor({
           </div>
         </fieldset>
       </form>
+      {relatedEditor && (
+        <ReportModal
+          title={`${relatedEditor.item.label}の関連画像`}
+          onClose={() => {
+            if (!resizing.current) {
+              setRelatedEditor(null);
+              setPhotoError("");
+            }
+          }}
+        >
+          <label>
+            関連画像を追加（1枚500KB以下へ自動縮小）
+            <input
+              type="file"
+              accept={reportPhotoTypes.join(",")}
+              multiple
+              disabled={processingPhotos}
+              onChange={(event) => void choosePhotos(event.currentTarget, true)}
+            />
+          </label>
+          {processingPhotos && <p role="status">画像を縮小しています。</p>}
+          {photoError && (
+            <p role="alert" className="error">
+              {photoError}
+            </p>
+          )}
+          <div className="photos related-photo-editor">
+            {[...relatedEditor.paths, ...relatedEditor.files].map(
+              (source, index) => (
+                <div
+                  key={
+                    typeof source === "string"
+                      ? source
+                      : `${index}:${source.name}`
+                  }
+                >
+                  <ReportPhotoImage
+                    source={source}
+                    alt={`関連画像 ${index + 1}`}
+                  />
+                  <button
+                    type="button"
+                    className="quiet"
+                    disabled={processingPhotos}
+                    aria-label={`関連画像 ${index + 1} を取り外す`}
+                    onClick={() =>
+                      setRelatedEditor(
+                        (old) =>
+                          old &&
+                          (typeof source === "string"
+                            ? {
+                                ...old,
+                                paths: old.paths.filter(
+                                  (path) => path !== source,
+                                ),
+                              }
+                            : {
+                                ...old,
+                                files: old.files.filter(
+                                  (file) => file !== source,
+                                ),
+                              }),
+                      )
+                    }
+                  >
+                    取り外す
+                  </button>
+                </div>
+              ),
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={processingPhotos}
+            onClick={() => {
+              change(relatedEditor.item.id, {
+                related_photo_paths: relatedEditor.paths,
+              });
+              setRelatedFiles((old) => ({
+                ...old,
+                [relatedEditor.item.id]: relatedEditor.files,
+              }));
+              onChange();
+              setRelatedEditor(null);
+              setPhotoError("");
+            }}
+          >
+            反映
+          </button>
+        </ReportModal>
+      )}
       <dialog
         ref={previewDialog}
         className="report-preview-dialog"
@@ -592,25 +769,14 @@ export default function ReportEditor({
               subjects={subjects}
               items={items}
               results={preview.data.results}
+              newPhotos={preview.relatedFiles}
             />
             <h3>
               写真（{preview.data.photo_paths.length + preview.files.length}枚）
             </h3>
-            <div className="photos">
-              {preview.data.photo_paths.map((path, i) => {
-                const url = report?.urls?.[report.photo_paths.indexOf(path)];
-                return url ? (
-                  <img key={path} src={url} alt={`登録済み写真 ${i + 1}`} />
-                ) : (
-                  <p key={path}>
-                    登録済み写真 {i + 1}（プレビューを取得できません）
-                  </p>
-                );
-              })}
-              {preview.files.map((file, i) => (
-                <PreviewPhoto key={i} file={file} />
-              ))}
-            </div>
+            <ReportPhotoGallery
+              photos={[...preview.data.photo_paths, ...preview.files]}
+            />
             <h3>実費</h3>
             {(report ? savedExpenses : preview.expenses).length ? (
               <ul>
